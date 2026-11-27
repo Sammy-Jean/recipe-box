@@ -191,12 +191,31 @@ async function handle(ctx) {
   }
 
   // ---------- meal plans (one per person per week) ----------
-  if (route === 'plan') {
+  if (route === 'plan' || route === 'plan/add') {
     const week = new URL(request.url).searchParams.get('week') || '';
     if (!weekRe.test(week)) throw httpError(400, 'Pick a week.');
     const path = `plans/${user.username}/${week}.json`;
-    if (method === 'GET') return json({ plan: cleanPlan(await readJSON(store, path, {}), week) });
-    if (method === 'PUT') {
+    // Always the latest saved copy, never a cached one.
+    if (method === 'GET' && route === 'plan') {
+      const cur = await store.getLatest(path);
+      return json({ plan: cleanPlan(cur ? cur.data : {}, week) });
+    }
+    // Add meals to one day. Done here, on top of the latest saved plan, so adding never
+    // brings back a meal that was just removed (or drops one that was just added).
+    if (method === 'POST' && route === 'plan/add') {
+      const { day, items } = await body(request);
+      if (!DAYS.includes(day)) throw httpError(400, 'Pick a day.');
+      if (!Array.isArray(items) || !items.length || items.length > 10) throw httpError(400, 'Nothing to add.');
+      const plan = await store.transaction([path], (cur) => {
+        const next = cleanPlan(cur[path] || {}, week);
+        const added = cleanPlan({ days: { [day]: items } }, week).days[day];
+        if (next.days[day].length + added.length > 20) throw httpError(400, 'That day already has 20 meals. Remove some first.');
+        next.days[day].push(...added);
+        return { writes: { [path]: next }, value: next };
+      }, `Meal plan ${week} (${user.username})`);
+      return json({ plan });
+    }
+    if (method === 'PUT' && route === 'plan') {
       const input = await body(request);
       const plan = cleanPlan(input, week);
       await updateJSON(store, path, () => plan, `Meal plan ${week} (${user.username})`, {});

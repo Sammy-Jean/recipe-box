@@ -386,8 +386,10 @@ main#view:focus { outline: none; }
 .pct { font-weight: 800; margin-left: 6px; color: var(--red); }
 .pct.good { color: var(--green); }
 .day-table .over { color: var(--red); font-weight: 800; }
-.day-add { margin-top: 6px; }
-.day-add .field { flex: 1 1 140px; }
+.day-add { margin-top: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.day-add .field { flex: none; width: 100%; min-width: 0; }
+.day-add .field input { width: 100%; min-width: 0; box-sizing: border-box; }
+.day-add .btn { width: 100%; }
 @media (max-width: 640px) {
   .day-slot { grid-template-columns: 84px 1fr; }
   .slot-thumb .thumb { height: 84px; }

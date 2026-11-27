@@ -397,6 +397,8 @@ function todayKey() { return DAYS[(new Date().getDay() + 6) % 7]; }
 
 async function getPlan(week) { return (await api('GET', 'plan?week=' + week)).plan; }
 async function savePlan(plan) { return (await api('PUT', 'plan?week=' + plan.week, plan)).plan; }
+// Add meals to one day of a week's plan (done on the server, on top of the latest saved plan).
+async function addToPlan(week, day, items) { return (await api('POST', 'plan/add?week=' + week, { day, items })).plan; }
 
 /* keep the screen on while cooking */
 let wakeLock = null;
@@ -796,9 +798,7 @@ function addToPlanModal(r, preset = {}) {
         label: 'Add',
         onClick: async (close) => {
           const day = $('#pd').value;
-          const plan = await getPlan($('#pw').value);
-          plan.days[day].push({ id: uid(), slug: r.slug, title: r.title, servings: Number($('#ps').value) || null });
-          await savePlan(plan);
+          await addToPlan($('#pw').value, day, [{ id: uid(), slug: r.slug, title: r.title, servings: Number($('#ps').value) || null }]);
           close();
           toast(`Added to ${DAY_NAMES[day]}.`);
         },
@@ -1487,12 +1487,9 @@ async function viewDay() {
       const week = mondayOf(parseYmd(date));
       const d = DAYS[(parseYmd(date).getDay() + 6) % 7];
       try {
-        const plan = await getPlan(week);
-        DAY_SLOTS.forEach((slot) => {
-          const x = day[slot.key];
-          if (x) plan.days[d].push({ id: uid(), slug: x.recipe.slug, title: x.recipe.title, servings: Math.round(x.portion * people * 4) / 4 });
-        });
-        await savePlan(plan);
+        const items = DAY_SLOTS.map((slot) => day[slot.key]).filter(Boolean)
+          .map((x) => ({ id: uid(), slug: x.recipe.slug, title: x.recipe.title, servings: Math.round(x.portion * people * 4) / 4 }));
+        await addToPlan(week, d, items);
         planWeek = week;
         toast(`Added to ${DAY_NAMES[d]}, ${niceDate(date)}. The shopping list is updated.`);
       } catch (ex) { toast(ex.message); }
