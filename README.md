@@ -7,7 +7,7 @@ A private recipe website for you and the people you invite.
 - **Meal plan** with a calendar for each week and a **shopping list** that combines ingredients and sorts them by aisle. You can text the list to yourself.
 - **What can I make?** List what's in your kitchen and your recipes are ranked by how much of each you already have.
 - **Cooking mode** keeps your screen on and walks you through one step at a time.
-- **Text a recipe** to anyone with a link that works without logging in, expires when you choose, and has a Save as PDF button.
+- **Text a recipe** to anyone in your recipe box. The link is the recipe's own permanent address, so it only opens for people with a login; anyone not logged in logs in first and then lands on the recipe.
 - **Your own logins.** You're the owner. Anyone who is logged in can add a friend or family member as a "contributor" (can add recipes and edit their own) or a "viewer" (can browse, plan and cook). Only you see the full list of people, and only you can change someone's role, reset a password or remove them.
 
 Everything is saved as plain files in a private GitHub repository that you own. Nothing uses Google, ads or tracking, and search engines are told to stay out.
@@ -74,8 +74,12 @@ If you forget a variable, add it under your project's **Settings → Variables a
 
 ## Everyday use
 
+The home page is a search box and a short menu: **Add a recipe**, **Browse recipes**, **Build my day**, **Plan my week**, **Shopping list** and **What can I make?** Below that are today's meals, **My recipes** and the recipes you opened lately. Recipes only show up once you search or tap **Browse recipes**.
+
 | To... | Do this |
 |---|---|
+| Find a recipe | Type in the search box on the home page. Recipes with your words in the name come first. For diet, meal and cuisine filters, tap **Filter** under the results or **Browse recipes**. |
+| Keep a recipe in My recipes | Open it and tap **Add to My recipes** (tap again to take it out). Recipes you add yourself go there too. Everyone has their own list, and it follows you to any device. |
 | Save a recipe from a website | **Add → From a link**, paste, check it over, **Save** |
 | Save lots at once | **Add → Lots of links**, paste one per line |
 | Import a spreadsheet | **Add → Spreadsheet**, download the template, fill it in, save as CSV, upload |
@@ -83,7 +87,7 @@ If you forget a variable, add it under your project's **Settings → Variables a
 | See nutrition and MyPlate | Open a recipe and scroll to **Nutrition**, or tap the calories under the title. Pick your daily calories once and the site remembers it on that device. |
 | Plan meals | **Meal plan**, tap **+ Add** on a day. Use the arrows or the date box to change weeks. |
 | Shop | The shopping list under the plan updates by itself. Tap **Text list** to send it to your phone. |
-| Text a recipe | Open it, tap **Text it**, choose how long the link should work |
+| Text a recipe | Open it and tap **Text it** (on a computer: **Share**, then **Copy link** or **Email it**) |
 | Save a PDF | **Save as PDF** on any recipe, then choose "Save as PDF" in the print window |
 | Add a friend or family member | **People** (anyone can add) |
 | See everyone, change someone's password or remove them | **People** (owner only) |
@@ -101,7 +105,7 @@ The starter collection comes as 21 spreadsheets or one big file (`gf-df-recipes-
 - `batch20` and `batch21`: 60 cold-press juices and wellness shots (20 fruit, 20 fruit and veggie, 20 veggie). Nutrition for juices allows for the pulp you throw away.
 
 1. Log in as the owner and go to **Add → Spreadsheet**.
-2. Choose a file. The site shows every row, then **Save**. It saves 25 recipes at a time, and each group of 25 is one commit in your GitHub data repo. The Keto, Diabetes-friendly and No added sugar labels are worked out in your browser as they save.
+2. Choose a file. The site shows every row, then **Save**. It saves 25 recipes at a time, and each group of 25 is one commit in your GitHub data repo. The Keto, Diabetic-friendly and No added sugar labels are worked out in your browser as they save.
 3. Repeat for the next file. Order doesn't matter: links like "Make first: Salsa Verde" are found when you open a recipe.
 
 Uploading all 1,935 makes about 78 commits, well under GitHub's limits.
@@ -125,8 +129,8 @@ To add or fix a food, see `tools/nutrition/README.md`, or edit `nutrition-data.j
 **Meal plan → Build my day** picks breakfast, lunch, dinner and two snacks or drinks from your recipes so the whole day lands close to MyPlate at your calorie level. Each pick comes with a portion sized to that meal's share of the day. You can:
 
 - **Swap** one pick for another good fit, or **Keep** a pick so **New day** works around it.
-- Choose **Easy only** (30 minutes or less), a **Diet** (Keto, Diabetes-friendly and so on), and your daily calories.
-- Leave **Add fortified soy milk** on to fill the dairy group, since the recipes are dairy-free (a cup with each meal).
+- Choose **Easy only** (30 minutes or less), a **Diet** (Keto, Diabetic-friendly and so on), and your daily calories.
+- The starter recipes are dairy-free, so the dairy group usually comes up short. The tips suggest a glass of milk or yogurt, or fortified soy milk for anyone who's dairy-free. Use the **Diet** menu to plan for a specific diet.
 - **Add to meal plan** puts all five on a day you pick, scaled for how many people are eating, and the shopping list updates.
 
 It runs in your browser in a split second and costs no extra server requests. It uses a short nutrition summary that is saved with each recipe when you add or edit it, and it skips recipes without a servings number. Recipes saved before this feature have no summary until you open one and click **Save**. A fresh load of the starter spreadsheets gets them all.
@@ -135,10 +139,10 @@ It runs in your browser in a split second and costs no extra server requests. It
 
 - **Photos.** Recipes you add from a link save that page's preview photo link (its og:image). The picture itself is never downloaded or stored; it loads from the recipe site. Everything else gets cover art drawn by the site: the color shows the cuisine and the icon shows the kind of dish. It takes no storage. Paste a photo link in **Edit** anytime to use a real picture.
 
-- **Your recipes are yours.** Every recipe is a readable file in `recipe-box-data/recipes/`, with a full history of every change. If you delete one by mistake, GitHub's history still has it.
+- **Your recipes are yours.** Every recipe is a readable file in `recipe-box-data/recipes/`, with a full history of every change. Each person's meal plans are in `plans/`, their My recipes list in `mine/` and their kitchen list in `pantry/`. If you delete one by mistake, GitHub's history still has it.
 - **If you edit files directly on GitHub,** go to **People → Rebuild recipe list** afterward so the site picks up the changes.
 - **Swaps and gluten/dairy labels are matched by ingredient name.** They're helpful reminders, not a guarantee. Always check product labels for anyone with celiac disease or a milk allergy.
-- **Free plan limits:** 100,000 server requests a day, far more than a family site uses. Cloudflare's free plan also limits how much computing each request gets. The site is built for that: the recipe list is passed straight through when you open the site, and saves go to GitHub as plain-text commits. A batch of 25 recipes takes about 6 ms of computing with 1,500 recipes on the site.
+- **Free plan limits:** 100,000 server requests a day, far more than a family site uses. Cloudflare's free plan also allows only about 10 ms of computing per request. The site is built for that: the recipe list is stored in small files of 150 recipes (`index/0001.json`, `index/0002.json`, … plus `slugs.json`, which says which file each recipe is in), so a save only rewrites one small file. With all 1,935 starter recipes loaded, saving a batch of 25 takes about 4 ms and an edit about 3 ms.
 
 ## Trying it on your own computer (optional)
 
@@ -160,7 +164,7 @@ public/            the website (pages, styles, app code)
 functions/         server code Cloudflare runs
   _middleware.js   login check and privacy headers on every request
   api/[[path]].js  everything under /api/
-  s/[token].js     shared recipe pages
+  s/[token].js     sends old share links to the recipe's page
 lib/               logins, GitHub storage, recipe scraper
 tests/             automated tests and the local test server
 ```

@@ -26,6 +26,7 @@ function needUser(ctx) {
 
 const weekRe = /^\d{4}-\d{2}-\d{2}$/;
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const MINE_MAX = 3000;
 
 function cleanPlan(input, week) {
   const days = {};
@@ -220,6 +221,29 @@ async function handle(ctx) {
       const plan = cleanPlan(input, week);
       await updateJSON(store, path, () => plan, `Meal plan ${week} (${user.username})`, {});
       return json({ plan });
+    }
+  }
+
+  // ---------- my recipes (each person's own saved list) ----------
+  if (route === 'mine') {
+    const path = `mine/${user.username}.json`;
+    const clean = (list) => [...new Set((Array.isArray(list) ? list : []).filter(validSlug))].slice(0, MINE_MAX);
+    if (method === 'GET') {
+      const cur = await store.getLatest(path);
+      return json({ slugs: clean(cur && cur.data && cur.data.slugs) });
+    }
+    // Add or take out recipes, on top of the latest saved list.
+    if (method === 'POST') {
+      const input = await body(request);
+      const add = clean(input.add);
+      const remove = new Set(clean(input.remove));
+      if (!add.length && !remove.size) throw httpError(400, 'Nothing to change.');
+      const slugs = await store.transaction([path], (cur) => {
+        const old = clean(cur[path] && cur[path].slugs).filter((s) => !remove.has(s) && !add.includes(s));
+        const next = [...add, ...old].slice(0, MINE_MAX);
+        return { writes: { [path]: { slugs: next } }, value: next };
+      }, `My recipes (${user.username})`);
+      return json({ slugs });
     }
   }
 

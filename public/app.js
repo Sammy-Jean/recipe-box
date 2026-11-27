@@ -61,6 +61,20 @@ function forgetRecipe(slug) {
   indexCache = null;
 }
 
+// My recipes: the ones each person saved. Kept on the server, so they follow you to any device.
+let mineCache = null;
+async function loadMine() {
+  if (!mineCache) mineCache = (await api('GET', 'mine')).slugs;
+  return mineCache;
+}
+async function changeMine(add = [], remove = []) {
+  mineCache = (await api('POST', 'mine', { add, remove })).slugs;
+  return mineCache;
+}
+// Recipes you opened lately (remembered on this device only).
+function recentSlugs() { try { return JSON.parse(readMine('recent')) || []; } catch { return []; } }
+function noteRecent(slug) { writeMine('recent', JSON.stringify([slug, ...recentSlugs().filter((s) => s !== slug)].slice(0, 12))); }
+
 const canAdd = () => me && (me.role === 'owner' || me.role === 'contributor');
 const canEdit = (r) => me && (me.role === 'owner' || (me.role === 'contributor' && r.addedBy === me.username));
 
@@ -427,30 +441,44 @@ document.addEventListener('visibilitychange', () => { if (wantAwake && document.
 
 /* ================= router ================= */
 const routes = [
-  [/^#?\/?$/, () => viewLibrary(), 'library'],
-  [/^#\/r\/([a-z0-9-]+)$/, (m) => viewRecipe(m[1]), 'library'],
-  [/^#\/edit\/([a-z0-9-]+)$/, (m) => viewEdit(m[1]), 'library'],
+  [/^#?\/?$/, () => viewHome(), 'home'],
+  [/^#\/recipes$/, () => viewLibrary(), 'recipes'],
+  [/^#\/mine$/, () => viewMine(), 'home'],
+  [/^#\/r\/([a-z0-9-]+)$/, (m) => viewRecipe(m[1]), 'recipes'],
+  [/^#\/edit\/([a-z0-9-]+)$/, (m) => viewEdit(m[1]), 'recipes'],
   [/^#\/add(?:\/(link|bulk|sheet|type))?$/, (m) => viewAdd(m[1] || 'link'), 'add'],
   [/^#\/plan$/, () => viewPlan(), 'plan'],
+  // The shopping list for this week: the meal plan page, scrolled down to the list.
+  [/^#\/shop$/, () => { planWeek = mondayOf(); history.replaceState(null, '', '#/plan'); return viewPlan(true); }, 'plan'],
   [/^#\/day$/, () => viewDay(), 'plan'],
   [/^#\/kitchen$/, () => viewKitchen(), 'kitchen'],
   [/^#\/people$/, () => viewPeople(), 'people'],
 ];
+
+// Where a recipe's "Back" link goes: the page you opened it from.
+const BACK_LABELS = { '#/': 'Home', '#/recipes': 'All recipes', '#/mine': 'My recipes', '#/plan': 'Meal plan', '#/shop': 'Shopping list', '#/day': 'Build my day', '#/kitchen': 'What can I make?' };
+let currentHash = '';
+let recipeBack = '#/';
 
 async function route() {
   keepAwake(false);
   if (!/^#\/r\//.test(location.hash || '')) trail.length = 0; // left the recipes: start a fresh trail
   document.body.classList.remove('print-shopping');
   const hash = location.hash || '#/';
+  const onRecipe = (h) => /^#\/(r|edit)\//.test(h);
+  if (onRecipe(hash) && !onRecipe(currentHash)) recipeBack = BACK_LABELS[currentHash] ? currentHash : '#/';
+  currentHash = hash;
   for (const [re, fn, nav] of routes) {
     const m = hash.match(re);
     if (m) {
       $$('#nav a').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === nav ? 'page' : 'false'));
+      // Phones have no Recipes tab, so Home stays lit while you look at recipes.
+      $('#navHome').classList.toggle('sub-current', nav === 'recipes');
       view.innerHTML = '<div class="loading">Loading…</div>';
       try {
         await fn(m);
       } catch (e) {
-        view.innerHTML = `<div class="empty"><p>${esc(e.message)}</p><p><a href="#/">Back to recipes</a></p></div>`;
+        view.innerHTML = `<div class="empty"><p>${esc(e.message)}</p><p><a href="#/">Back home</a></p></div>`;
       }
       return;
     }
@@ -511,13 +539,13 @@ async function viewLibrary() {
     <div class="grid" id="grid"></div>`;
 
   const draw = () => {
-    const q = lib.q.trim().toLowerCase();
+    const words = searchWords(lib.q);
     const list = recipes.filter((r) =>
       (lib.type === 'All' || (r.type || 'Main dish') === lib.type) &&
       (!lib.cuisine || inCuisine(r, lib.cuisine)) &&
       matchesDiet(r, lib.diet) &&
       (!lib.by || r.addedBy === lib.by) &&
-      (!q || [r.title, ...(r.tags || []), ...(r.ingredientKeys || []), r.site].join(' ').toLowerCase().includes(q)));
+      matchesWords(r, words));
     const by = {
       az: (x, y) => abc(x.title, y.title),
       za: (x, y) => abc(y.title, x.title),
@@ -539,12 +567,7 @@ async function viewLibrary() {
     if (!list.length) { grid.innerHTML = '<div class="empty">Nothing matches that. Try another word, or <button type="button" class="link-btn" id="clearAll2">clear all filters</button>.</div>'; $('#clearAll2').addEventListener('click', clearAll); return; }
     // Show recipes in pages so a big collection stays fast.
     const shown = list.slice(0, lib.limit);
-    grid.innerHTML = shown.map((r) => `
-      <a class="card" href="#/r/${esc(r.slug)}">${thumb(r)}
-        <div class="card-body"><h3>${esc(r.title)}</h3>
-          <div class="badges">${glutenBadge(r)}${r.totalMinutes ? `<span class="badge">${esc(minutes(r.totalMinutes))}</span>` : ''}</div>
-          <div class="meta">${esc(r.type || 'Main dish')} · Added by ${esc(r.addedBy === me.username ? 'you' : r.addedByName || r.addedBy)}</div>
-        </div></a>`).join('') +
+    grid.innerHTML = shown.map(recipeCard).join('') +
       (list.length > shown.length ? `<div class="more-row"><button type="button" class="btn secondary" id="showMore">Show ${Math.min(60, list.length - shown.length)} more (${list.length - shown.length} left)</button></div>` : '');
     fixBrokenImages(grid);
     const more = $('#showMore');
@@ -584,6 +607,134 @@ async function viewLibrary() {
   }));
 }
 
+/* ================= recipe cards and search (shared) ================= */
+function recipeCard(r) {
+  return `<a class="card" href="#/r/${esc(r.slug)}">${thumb(r)}
+    <div class="card-body"><h3>${esc(r.title)}</h3>
+      <div class="badges">${glutenBadge(r)}${r.totalMinutes ? `<span class="badge">${esc(minutes(r.totalMinutes))}</span>` : ''}</div>
+      <div class="meta">${esc(r.type || 'Main dish')} · Added by ${esc(r.addedBy === me.username ? 'you' : r.addedByName || r.addedBy)}</div>
+    </div></a>`;
+}
+// A small card for the rows on the home page.
+function miniCard(r) {
+  return `<a class="mini" href="#/r/${esc(r.slug)}">${thumb(r)}<span class="mini-title">${esc(r.title)}</span></a>`;
+}
+// Every word has to match somewhere: the name, a tag, an ingredient or the website.
+function searchWords(q) { return String(q || '').toLowerCase().split(/\s+/).filter(Boolean); }
+function matchesWords(r, words) {
+  if (!words.length) return true;
+  const text = [r.title, ...(r.tags || []), ...(r.ingredientKeys || []), r.site].join(' ').toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+// Search for the home page: recipes with the words in their name first, then the rest, each A to Z.
+function searchRecipes(recipes, q) {
+  const words = searchWords(q);
+  if (!words.length) return [];
+  const inName = (r) => (words.every((w) => r.title.toLowerCase().includes(w)) ? 1 : 0);
+  return recipes.filter((r) => matchesWords(r, words)).sort((x, y) => inName(y) - inName(x) || abc(x.title, y.title));
+}
+
+/* ================= home ================= */
+const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const MENU_ICONS = {
+  add: icon('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),
+  book: icon('<path d="M5 5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2z"/><path d="M5 20a2 2 0 0 0 2 1h12v-3"/><path d="M9 7h6M9 11h4"/>'),
+  plate: icon('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/>'),
+  week: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2"/>'),
+  cart: icon('<path d="M3 4h2.2l2.3 10.5h10.3L20 7.5H6.4"/><circle cx="9" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/>'),
+  pot: icon('<path d="M4 10h16v4a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M2 10h20M10 4.5c0 1.5-1 1.5-1 3M15 4.5c0 1.5-1 1.5-1 3"/>'),
+};
+const HEART = '<svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.8-4.7-7.8-10.6A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.8 2.5c0 5.9-7.8 10.6-7.8 10.6z"/></svg>';
+const SEARCH_ICON = '<svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+
+// Home: a search box and a short "what do you want to do?" menu. Recipes only show
+// up once you search, so there isn't a wall of 1,900 cards to look at first.
+let homeQ = '';
+async function viewHome() {
+  const [recipes, mine, plan] = await Promise.all([
+    loadIndex(),
+    loadMine().catch(() => []),
+    getPlan(mondayOf()).catch(() => null),
+  ]);
+  const bySlug = new Map(recipes.map((r) => [r.slug, r]));
+  const myList = mine.map((s) => bySlug.get(s)).filter(Boolean).sort((x, y) => abc(x.title, y.title));
+  const recent = recentSlugs().map((s) => bySlug.get(s)).filter(Boolean).slice(0, 8);
+  const today = plan ? plan.days[todayKey()] || [] : [];
+  const firstName = String(me.name || me.username).trim().split(/\s+/)[0];
+  // A to Z, like the other menus.
+  const tiles = [
+    canAdd() && ['#/add', 'Add a recipe', 'Paste a link or type it in', MENU_ICONS.add],
+    ['#/recipes', 'Browse recipes', 'By meal, cuisine or diet', MENU_ICONS.book],
+    ['#/day', 'Build my day', 'Meals that reach MyPlate', MENU_ICONS.plate],
+    ['#/plan', 'Plan my week', 'Pick meals for each day', MENU_ICONS.week],
+    ['#/shop', 'Shopping list', "For this week's meals", MENU_ICONS.cart],
+    ['#/kitchen', 'What can I make?', 'From what you have', MENU_ICONS.pot],
+  ].filter(Boolean);
+
+  view.innerHTML = `
+    <div class="home">
+      <h1 class="home-hi">Hi ${esc(firstName)}. What do you want to do?</h1>
+      <div class="searchbox home-search">${SEARCH_ICON}
+        <input id="hq" type="search" placeholder="Search ${recipes.length.toLocaleString()} recipes" aria-label="Search recipes" value="${esc(homeQ)}" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="clear-q" id="hClear" aria-label="Clear search" ${homeQ ? '' : 'hidden'}>×</button>
+      </div>
+      <div id="homeBody"></div>
+    </div>`;
+
+  const menu = () => `
+    <nav class="tiles" aria-label="What do you want to do?">
+      ${tiles.map(([href, title, sub, svg]) => `<a class="tile" href="${href}">${svg}<span><strong>${esc(title)}</strong><small>${esc(sub)}</small></span></a>`).join('')}
+    </nav>
+    ${today.length ? `<section class="home-sec" aria-label="Today">
+      <div class="sec-head"><h2>Today</h2><a href="#/plan">Meal plan</a></div>
+      <div class="mini-row">${today.map((m) => (m.slug && bySlug.has(m.slug) ? miniCard(bySlug.get(m.slug)) : `<div class="mini note"><span class="mini-title">${esc(m.title)}</span></div>`)).join('')}</div>
+    </section>` : ''}
+    <section class="home-sec" aria-label="My recipes">
+      <div class="sec-head"><h2>My recipes</h2>${myList.length > 8 ? `<a href="#/mine">See all ${myList.length}</a>` : ''}</div>
+      ${myList.length ? `<div class="mini-row">${myList.slice(0, 8).map(miniCard).join('')}</div>`
+        : `<p class="home-empty">Tap <strong>${HEART} Add to My recipes</strong> on any recipe to keep it here.${canAdd() ? ' Recipes you add show up here too.' : ''}</p>`}
+    </section>
+    ${recent.length ? `<section class="home-sec" aria-label="Recently viewed">
+      <div class="sec-head"><h2>Recently viewed</h2></div>
+      <div class="mini-row">${recent.map(miniCard).join('')}</div>
+    </section>` : ''}`;
+
+  const results = () => {
+    const hits = searchRecipes(recipes, homeQ);
+    const shown = hits.slice(0, 24);
+    if (!hits.length) return `<div class="empty">Nothing matches "${esc(homeQ.trim())}". Try another word, or <a href="#/recipes">browse all recipes</a>.</div>`;
+    return `<p class="home-count" aria-live="polite">${hits.length.toLocaleString()} recipe${hits.length === 1 ? '' : 's'}</p>
+      <div class="grid compact-list">${shown.map(recipeCard).join('')}</div>
+      <p class="home-more"><a class="btn secondary" href="#/recipes" id="toBrowse">${hits.length > shown.length ? `See all ${hits.length.toLocaleString()} and filter them` : 'Filter by diet, meal or cuisine'}</a></p>`;
+  };
+
+  const draw = () => {
+    const box = $('#homeBody');
+    box.innerHTML = homeQ.trim() ? results() : menu();
+    $('#hClear').hidden = !homeQ;
+    fixBrokenImages(box);
+    const toBrowse = $('#toBrowse');
+    // Carry the search over to the full recipe list, with the other filters cleared.
+    if (toBrowse) toBrowse.addEventListener('click', () => Object.assign(lib, { q: homeQ.trim(), type: 'All', cuisine: '', diet: '', by: '', limit: 60 }));
+  };
+  draw();
+  const typed = debounce(draw, 120);
+  $('#hq').addEventListener('input', (e) => { homeQ = e.target.value; typed(); });
+  $('#hClear').addEventListener('click', () => { homeQ = ''; $('#hq').value = ''; draw(); $('#hq').focus(); });
+}
+
+async function viewMine() {
+  const [recipes, mine] = await Promise.all([loadIndex(), loadMine()]);
+  const bySlug = new Map(recipes.map((r) => [r.slug, r]));
+  const list = mine.map((s) => bySlug.get(s)).filter(Boolean).sort((x, y) => abc(x.title, y.title));
+  view.innerHTML = `
+    <a class="back" href="#/">← Home</a>
+    <div class="page-head"><div><h1>My recipes</h1>${list.length ? `<p>${list.length.toLocaleString()} saved, A to Z</p>` : ''}</div></div>
+    ${list.length ? `<div class="grid compact-list">${list.map(recipeCard).join('')}</div>`
+      : `<div class="empty">Nothing here yet. Tap <strong>Add to My recipes</strong> on any recipe to keep it here. <a href="#/recipes">Browse recipes</a></div>`}`;
+  fixBrokenImages(view);
+}
+
 /* ================= one recipe ================= */
 // Recipes you jumped through ("Griot" -> "Haitian Epis"), so you can get back.
 const trail = [];
@@ -605,7 +756,9 @@ function linkRecipes(text, linked, from) {
   return html;
 }
 async function viewRecipe(slug) {
-  const [r, all] = await Promise.all([getRecipe(slug, true), loadIndex()]);
+  const [r, all, mine] = await Promise.all([getRecipe(slug, true), loadIndex(), loadMine().catch(() => [])]);
+  let inMine = mine.includes(r.slug);
+  noteRecent(r.slug);
   const titleOf = new Map(all.map((x) => [x.slug, x]));
   // Saved recipes this one mentions by name ("2 cups Salsa Verde"), found fresh each time,
   // so it doesn't matter which recipe was uploaded first.
@@ -637,7 +790,7 @@ async function viewRecipe(slug) {
     const calFact = nutrition.perServing.kcal >= 5 ? ` · <button type="button" class="link-btn" id="toNutri">About ${Math.round(nutrition.perServing.kcal / 10) * 10} calories${r.servings ? ' a serving' : ''}</button>` : '';
     let stepNo = 0;
     view.innerHTML = `
-      ${backTo ? `<a class="back" href="#/r/${esc(backTo.slug)}">← Back to ${esc(backTo.title)}</a>` : '<a class="back" href="#/">← All recipes</a>'}
+      ${backTo ? `<a class="back" href="#/r/${esc(backTo.slug)}">← Back to ${esc(backTo.title)}</a>` : `<a class="back" href="${recipeBack}">← ${esc(BACK_LABELS[recipeBack] || 'Home')}</a>`}
       <header class="recipe-hero with-image">
         <div class="hero-text">
           <div class="badges">${glutenBadge(r)}${diet.map((d) => `<span class="badge diet">${esc(d)}</span>`).join('')}${(r.tags || []).map((t) => `<span class="badge">${esc(t)}</span>`).join('')}</div>
@@ -646,6 +799,7 @@ async function viewRecipe(slug) {
           <p class="hero-meta">${facts.map(esc).join(' · ')}${safeUrl(r.source) ? ` · <a href="${esc(r.source)}" target="_blank" rel="noopener noreferrer">${esc(r.site || 'Original recipe')}</a>` : ''}${calFact}</p>
           <div class="actions">
             <button class="btn peach" type="button" id="cook">${cooking ? 'Stop cooking mode' : 'Start cooking mode'}</button>
+            <button class="btn secondary mine-btn" type="button" id="mineBtn" aria-pressed="${inMine}">${HEART}<span>${inMine ? 'In My recipes' : 'Add to My recipes'}</span></button>
             <button class="btn secondary" type="button" id="share">${IS_PHONE ? 'Text it' : 'Share'}</button>
             <button class="btn secondary" type="button" id="toPlan">Add to meal plan</button>
             <button class="btn secondary" type="button" id="print">Save as PDF</button>
@@ -735,6 +889,23 @@ async function viewRecipe(slug) {
       });
     }
     $('#print').addEventListener('click', () => window.print());
+    $('#mineBtn').addEventListener('click', async () => {
+      const btn = $('#mineBtn');
+      const show = () => { btn.setAttribute('aria-pressed', inMine); btn.lastElementChild.textContent = inMine ? 'In My recipes' : 'Add to My recipes'; };
+      inMine = !inMine;
+      show();
+      btn.disabled = true;
+      try {
+        await changeMine(inMine ? [r.slug] : [], inMine ? [] : [r.slug]);
+        toast(inMine ? 'Added to My recipes.' : 'Taken out of My recipes.');
+      } catch (e) {
+        inMine = !inMine;
+        show();
+        toast(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
     $('#share').addEventListener('click', () => shareRecipe(r));
     $('#toPlan').addEventListener('click', () => addToPlanModal(r));
     const del = $('#del');
@@ -742,6 +913,7 @@ async function viewRecipe(slug) {
       if (!(await confirmBox('Delete this recipe?', `"${r.title}" will be removed for everyone. It stays in your GitHub history if you ever need it back.`, 'Delete', true))) return;
       await api('DELETE', 'recipes/' + r.slug, {});
       forgetRecipe(r.slug);
+      if (inMine) changeMine([], [r.slug]).catch(() => {});
       toast('Recipe deleted.');
       location.hash = '#/';
     });
@@ -951,6 +1123,7 @@ async function viewAdd(tab) {
   const saveOne = async (data) => {
     const { recipe } = await api('POST', 'recipes', withDiet(data));
     indexCache = null;
+    changeMine([recipe.slug]).catch(() => {}); // recipes you add go into My recipes
     toast('Saved.');
     location.hash = '#/r/' + recipe.slug;
   };
@@ -1100,12 +1273,14 @@ function createBatch(container, items) {
       btn.textContent = 'Saving…';
       const queue = items.filter((i) => i.state === 'ready' && i.include);
       let saved = 0;
+      const newSlugs = [];
       const problems = [];
       try {
         for (let i = 0; i < queue.length; i += 25) {
           const chunk = queue.slice(i, i + 25);
           const res = await api('POST', 'recipes/bulk', { recipes: chunk.map((x) => withDiet(x.recipe)) });
           saved += res.saved.length;
+          newSlugs.push(...res.saved.map((x) => x.slug));
           problems.push(...res.failed);
           chunk.forEach((x) => {
             const bad = res.failed.find((f) => f.title === x.recipe.title);
@@ -1116,6 +1291,7 @@ function createBatch(container, items) {
         problems.push({ error: e.message });
       }
       indexCache = null;
+      if (newSlugs.length) changeMine(newSlugs).catch(() => {}); // recipes you add go into My recipes
       draw();
       toast(`Saved ${saved} recipe${saved === 1 ? '' : 's'}${problems.length ? `, ${problems.length} had problems` : ''}.`);
     });
@@ -1146,7 +1322,7 @@ function parseCSV(text) {
 /* ================= meal plan ================= */
 let planWeek = mondayOf();
 
-async function viewPlan() {
+async function viewPlan(toShopping = false) {
   const [plan, recipes] = await Promise.all([getPlan(planWeek), loadIndex()]);
   const thisWeek = mondayOf();
   const save = async () => { try { await savePlan(plan); } catch (e) { toast(e.message); } };
@@ -1280,7 +1456,7 @@ async function viewPlan() {
       </div>
     </div>
     <div class="week-grid" id="weekGrid"></div>
-    <section class="panel">
+    <section class="panel" id="shopPanel">
       <div class="page-head" style="margin-bottom:12px"><h2 style="margin:0">Shopping list</h2>
         <div class="actions no-print">
           <button class="btn small" type="button" id="textList">Text list</button>
@@ -1292,6 +1468,7 @@ async function viewPlan() {
 
   drawWeek();
   drawShopping();
+  if (toShopping) $('#shopPanel').scrollIntoView({ block: 'start' });
   $('#prevW').addEventListener('click', () => { planWeek = addDays(planWeek, -7); route(); });
   $('#nextW').addEventListener('click', () => { planWeek = addDays(planWeek, 7); route(); });
   $('#jump').addEventListener('change', (e) => { if (e.target.value) { planWeek = mondayOf(parseYmd(e.target.value)); route(); } });
