@@ -311,27 +311,47 @@ td select { border: 1.5px solid #8FA397; border-radius: 10px; padding: 6px 10px;
 .tips li { margin: 4px 0; }
 @media (max-width: 760px) { .nutri-grid { grid-template-columns: 1fr; } .fg-amt { margin-left: 22px; width: 100%; } }
 
+.print-only { display: none; }
+.link-box { display: block; color: var(--ink); text-decoration: none; }
 @media print {
+  /* A printed recipe (or saved PDF) is just what you cook from: photo, name, ingredients, steps. */
   @page { margin: 14mm; }
-  body { background: #fff; font-size: 11pt; }
-  .topbar, .no-print, .actions, .back, .cook-bar, .scaler button, .toast, .scrim, .filters, .finder, .tabs, .week-nav { display: none !important; }
-  main#view, .share-wrap { padding: 0; max-width: none; }
-  .recipe-hero, .recipe-hero.with-image { background: none; color: var(--ink); padding: 0 0 10px; border-radius: 0; border-bottom: 2px solid var(--green); display: block; }
-  .recipe-hero .hero-img { display: none; }
-  .recipe-hero h1 { color: var(--green); font-size: 26pt; margin: 6px 0; }
-  .recipe-hero .hero-meta, .recipe-hero .hero-meta a { color: var(--muted); }
-  .recipe-hero .badge { background: var(--mint); color: var(--green); }
-  .panel { border: 0; padding: 0; }
-  .nutri-panel { break-inside: avoid; margin-top: 24px; }
-  .fg-bar span, .swatch, .plate path { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { background: #fff; font-size: 11pt; line-height: 1.4; color: #111; }
+  .topbar, .nav, .no-print, .actions, .back, .cook-bar, .scaler, .toast, .scrim, .filters, .finder, .tabs, .week-nav,
+  .badges, .hero-meta, .lede, .hint, .make-first, .swap, .notes-box, .goes-with, .nutri-panel, .share-foot { display: none !important; }
+  .print-only { display: block; }
+  main#view, .share-wrap { padding: 0; margin: 0; max-width: none; }
+
+  .recipe-hero, .recipe-hero.with-image { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 0; background: none; color: #111; padding: 0; margin: 0 0 12pt; border-radius: 0; }
+  .recipe-hero .hero-text { gap: 2pt; }
+  .recipe-hero h1 { color: #111; font-size: 22pt; line-height: 1.15; margin: 0; }
+  .print-meta { color: #555; font-size: 10.5pt; margin: 2pt 0 0; }
+  /* The photo runs across the top. Without a photo (or if it can't load) there's no picture. */
+  .recipe-hero .hero-img { order: -1; display: block; width: 100%; aspect-ratio: auto; height: 2.4in; margin-bottom: 10pt; border-radius: 8pt; overflow: hidden; background: none; break-inside: avoid; }
+  .recipe-hero .hero-img .cover, .recipe-hero .hero-img .photo-label { display: none; }
+  .recipe-hero .hero-img:not(:has(img.photo)) { display: none; }
+  .recipe-hero .hero-img img.photo { position: static; width: 100%; height: 100%; object-fit: cover; }
+
   .cols { display: block; }
-  .ing-panel { max-width: none; margin-bottom: 14px; }
-  .ing { padding: 3px 0; border: 0; }
+  .panel { border: 0; padding: 0; margin: 0 0 12pt; background: none; box-shadow: none; border-radius: 0; }
+  .panel h2 { font-size: 13pt; color: #111; margin: 0 0 4pt; padding-bottom: 3pt; border-bottom: 1.5pt solid #111; }
+  /* Ingredients: two columns so the list stays short. */
+  .ing-panel { max-width: none; columns: 2; column-gap: 24pt; }
+  .ing-panel h2 { column-span: all; }
+  .ing, .ing-panel li { padding: 1.5pt 0 1.5pt 10pt; border: 0; break-inside: avoid; position: relative; display: block; }
+  .ing::before, .ing-panel li::before { content: '•'; position: absolute; left: 0; }
   .ing input { display: none; }
-  .swap-tag { border: 1px solid var(--green); }
-  .ing input:checked + label { text-decoration: none; color: var(--ink); }
-  .step { padding: 4px 0; break-inside: avoid; }
+  .ing label { display: inline; }
+  .ing input:checked + label { text-decoration: none; color: #111; }
+  .ing-panel .plain-list { list-style: none; padding: 0; margin: 0; }
+  .ing a, .step a { color: #111; text-decoration: none; }
+  /* Steps: numbered, and a step never splits across pages. */
+  .step { display: flex; gap: 8pt; padding: 3pt 0; border: 0; break-inside: avoid; background: none; }
+  .step .n { flex: 0 0 auto; width: 16pt; height: auto; background: none; color: #111; font-weight: 800; font-size: 11pt; border-radius: 0; display: block; text-align: right; }
   .step.current { background: none; outline: 0; }
+  .step.section { font-weight: 800; padding-top: 6pt; }
+  .source { font-size: 9pt; color: #555; margin-top: 8pt; }
+
   body.print-shopping .week-grid, body.print-shopping .page-head .actions { display: none; }
   .shop-item input { display: none; }
   .shop-item input:checked + label { text-decoration: none; color: var(--ink); }
@@ -378,6 +398,14 @@ main#view:focus { outline: none; }
 @media print { .day-controls, .slot-actions, .day-add { display: none !important; } }
 
 /* ---- Phone polish ---- */
+@media (max-width: 480px) {
+  /* Small phones: each picker gets its own line, label on the left, so long names
+     like "Diabetic-friendly" and "Quickest first" are never cut off. */
+  .filter-row { grid-template-columns: 1fr !important; gap: 8px !important; }
+  .filter-row .pick { flex-direction: row !important; align-items: center !important; gap: 10px; }
+  .filter-row .pick span { flex: 0 0 48px; padding-left: 4px; }
+  .filter-row .pick select { flex: 1 1 auto; padding-left: 12px; padding-right: 30px; }
+}
 @media (max-width: 640px) {
   /* Search filters: label above each picker, pickers share the row evenly. */
   .filter-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
@@ -385,6 +413,7 @@ main#view:focus { outline: none; }
   .pick span { padding-left: 6px; color: var(--muted); }
   .pick select { width: 100%; min-width: 0; font-size: 16px; }
   .result-count, .clear-all { grid-column: 1 / -1; }
+  .pick select { padding-right: 34px; text-overflow: ellipsis; }
   .clear-all { justify-self: start; }
   /* A soft fade on the right edge shows the type and tag rows can be swiped. */
   .finder .type-tabs, .finder .chips { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); padding-right: 40px; }

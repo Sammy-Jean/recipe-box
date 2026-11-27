@@ -257,7 +257,12 @@ export const NUTRITION_SOURCE = 'Nutrient values: USDA FoodData Central (SR Lega
 // erythritol) don't count, and "unsweetened" or "sugar-free" lines are fine.
 const ADDED_SUGAR = /\b(sugar|honey|maple|agave|molasses|syrup|jam|jelly|preserves|marmalade|panela|piloncillo|jaggery|condensed|dulce de leche|ketchup|catsup|bbq sauce|barbecue sauce|teriyaki|hoisin|sweet chili|sweet and sour|sweet sour|kecap manis|chocolate chips?|sweetened|candied|caramel|marshmallows?|granola|graham|frosting|sprinkles|mirin|soda|lemonade|cola)\b/i;
 const SUGAR_OK = /\b(sugar[- ]free|unsweetened|no sugar added|no added sugar|zero[- ]sugar|monk fruit|stevia|allulose|erythritol|sugar substitute)\b/i;
-export const DIET_LABELS = ['Keto', 'Diabetes-friendly', 'No added sugar'];
+export const DIET_LABELS = ['Keto', 'Diabetic-friendly', 'No added sugar'];
+// Older saves used "Diabetes-friendly"; read them as the current name.
+const OLD_DIET_NAMES = { 'Diabetes-friendly': 'Diabetic-friendly' };
+export function normalizeDiet(list) {
+  return Array.isArray(list) ? [...new Set(list.map((d) => OLD_DIET_NAMES[d] || d))] : [];
+}
 const CARB_LIMIT = { 'Main dish': 45, Soup: 45, Breakfast: 45, Drink: 15 };
 
 export function hasAddedSugar(ingredientLines) {
@@ -281,7 +286,7 @@ export function dietLabels(ingredientLines, servings, type = 'Main dish', est = 
     const net = Math.max(0, carbs - e.perServing.fiber);
     // Keto: at most 10 g net carbs a serving, and carbs no more than 20% of the calories.
     if (net <= 10 && e.perServing.kcal >= 20 && (net * 4) / e.perServing.kcal <= 0.2) out.push('Keto');
-    if (carbs <= (CARB_LIMIT[type] ?? 30)) out.push('Diabetes-friendly');
+    if (carbs <= (CARB_LIMIT[type] ?? 30)) out.push('Diabetic-friendly');
   }
   if (sugarFree) out.push('No added sugar');
   return out;
@@ -455,7 +460,7 @@ export function dayTips(totals, calories) {
   if (short('fruit')) tips.push('Fruit: add an apple, a banana, an orange or a cup of berries.');
   if (short('grains')) tips.push('Grains: add a GF grain to a meal, like ½ cup of rice, a corn tortilla or a slice of GF toast.');
   if (short('protein')) tips.push('Protein: add an egg, a handful of nuts or ½ cup of beans.');
-  if (short('dairy')) tips.push('Dairy: a cup of fortified soy milk counts. Almond and oat milk don\'t. Tick "Add fortified soy milk" to count it.');
+  if (short('dairy')) tips.push('Dairy: have a cup of milk or yogurt with a meal. If you\'re dairy-free, fortified soy milk or soy yogurt counts. Almond and oat milk don\'t.');
   if (totals.na > tg.sodium) tips.push(`Sodium is over ${tg.sodium.toLocaleString()} mg: go light on added salt, soy sauce and tamari.`);
   if (totals.k < calories * 0.85) tips.push('A bit low on calories: have a bigger portion or add a snack.');
   if (totals.k > calories * 1.15) tips.push('A bit over on calories: have a smaller portion at dinner.');

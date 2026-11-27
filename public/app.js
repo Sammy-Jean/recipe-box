@@ -4,8 +4,8 @@ import {
 } from './shared/ingredients.js';
 import {
   estimateNutrition, plateTargets, suggestPortion, plateTips, CALORIE_LEVELS, GROUP_INFO, PORTION_TYPES,
-  dietLabels, DIET_LABELS, isJuiced, nutritionSummary, GROUP_KEYS, DAY_SLOTS, EASY_MINUTES, dayPools, buildDay,
-  swapSlot, dayTotals, dayTips, soyMilkExtra, slotPortion,
+  dietLabels, DIET_LABELS, normalizeDiet, isJuiced, nutritionSummary, GROUP_KEYS, DAY_SLOTS, EASY_MINUTES, dayPools, buildDay,
+  swapSlot, dayTotals, dayTips, slotPortion,
 } from './shared/nutrition.js';
 
 /* ================= helpers ================= */
@@ -38,7 +38,10 @@ async function api(method, path, body) {
 }
 
 async function loadIndex(force = false) {
-  if (!indexCache || force) indexCache = (await api('GET', 'recipes')).recipes;
+  if (!indexCache || force) {
+    indexCache = (await api('GET', 'recipes')).recipes;
+    indexCache.forEach((r) => { r.diet = normalizeDiet(r.diet); });
+  }
   return indexCache;
 }
 
@@ -74,6 +77,20 @@ const COVER_GROUPS = [
   [['Spanish', 'Portuguese', 'Greek', 'Middle Eastern', 'Moroccan', 'Turkish', 'Lebanese'], '#6E5414'],
   [['American', 'Southern', 'Cajun'], '#2C4A6E'],
 ];
+// The cuisine buttons above the recipes: a few broad groups instead of every country.
+// "Latin" covers Mexican, Central and South American, and Caribbean food (Haitian, Jamaican...).
+const CUISINE_GROUPS = [
+  ['American', ['American', 'Southern', 'Cajun', 'Creole', 'Soul food', 'Southwestern', 'New England', 'Irish-American']],
+  ['Asian', ['Asian', 'Chinese', 'Chinese-American', 'Thai', 'Japanese', 'Korean', 'Vietnamese', 'Filipino', 'Indonesian', 'Malaysian', 'Hawaiian', 'Indian', 'Taiwanese', 'Burmese', 'Lao', 'Cambodian', 'Singaporean', 'Pakistani', 'Nepali', 'Sri Lankan', 'Bangladeshi', 'Mongolian']],
+  ['European', ['French', 'British', 'Irish', 'Scottish', 'German', 'Austrian', 'Swiss', 'Dutch', 'Belgian', 'Polish', 'Hungarian', 'Czech', 'Russian', 'Ukrainian', 'Eastern European', 'Swedish', 'Scandinavian', 'Norwegian', 'Danish']],
+  ['Italian', ['Italian', 'Italian-American']],
+  ['Latin', ['Latin', 'Mexican', 'Tex-Mex', 'Peruvian', 'Cuban', 'Puerto Rican', 'Dominican', 'Colombian', 'Brazilian', 'Argentine', 'Venezuelan', 'Salvadoran', 'Guatemalan', 'Honduran', 'Nicaraguan', 'Costa Rican', 'Panamanian', 'Chilean', 'Ecuadorian', 'Bolivian', 'Uruguayan', 'Paraguayan', 'Belizean', 'Haitian', 'Jamaican', 'Trinidadian', 'Caribbean', 'Bahamian', 'French Caribbean', 'Guyanese', 'Barbadian', 'Grenadian']],
+  ['Mediterranean', ['Mediterranean', 'Spanish', 'Portuguese', 'Greek', 'Middle Eastern', 'Moroccan', 'Turkish', 'Lebanese', 'Israeli', 'Egyptian', 'Persian']],
+];
+const inCuisine = (r, group) => {
+  const names = (CUISINE_GROUPS.find(([g]) => g === group) || [, []])[1];
+  return (r.tags || []).some((t) => names.includes(t));
+};
 const ICONS = {
   drink: 'M18 18h28l-4 36H22z M20 30h24 M36 18l7-12',
   mug: 'M14 24h30v18a10 10 0 0 1-10 10H24a10 10 0 0 1-10-10z M44 28h4a6 6 0 0 1 0 12h-4 M22 18c-2-3 2-5 0-8 M30 18c-2-3 2-5 0-8 M38 18c-2-3 2-5 0-8',
@@ -257,12 +274,12 @@ function nutritionPanel(r, est, calories, diet = []) {
         ${tips.length ? `<h3>To round out the plate</h3><ul class="tips">${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
       </div>
     </div>
-    ${diet.length ? `<p class="fine"><strong>About the labels:</strong> No added sugar means no sugar, honey, syrup or sweet sauce in the list (monk fruit, stevia and allulose are fine). Keto means 10 g or less of net carbs a serving, with carbs under 20% of the calories. Diabetes-friendly means no added sugar and ${({ 'Main dish': 45, Soup: 45, Breakfast: 45, Drink: 15 })[type] ?? 30} g of carbs or less a serving. These are estimates to help you choose, not medical advice. Follow your own doctor's or dietitian's plan.</p>` : ''}
+    ${diet.length ? `<p class="fine"><strong>About the labels:</strong> No added sugar means no sugar, honey, syrup or sweet sauce in the list (monk fruit, stevia and allulose are fine). Keto means 10 g or less of net carbs a serving, with carbs under 20% of the calories. Diabetic-friendly means no added sugar and ${({ 'Main dish': 45, Soup: 45, Breakfast: 45, Drink: 15 })[type] ?? 30} g of carbs or less a serving. These are estimates to help you choose, not medical advice. Follow your own doctor's or dietitian's plan.</p>` : ''}
     <p class="fine">Counted ${est.counted} of ${est.considered} ingredients${est.missed.length ? ` (left out: ${est.missed.map(esc).join('; ')})` : ''}. Nutrition is estimated from USDA FoodData Central. Daily amounts follow USDA MyPlate. Brands and exact sizes will change the numbers.</p>
   </section>`;
 }
 
-// Diet labels (Keto, Diabetes-friendly, No added sugar) are worked out here in the browser
+// Diet labels (Keto, Diabetic-friendly, No added sugar) are worked out here in the browser
 // and sent along with the recipe, so the server never has to do the nutrition math.
 function withDiet(data) {
   const lines = Array.isArray(data.ingredients) ? data.ingredients.map((x) => (typeof x === 'string' ? x : x.text)) : String(data.ingredients || '').split('\n');
@@ -333,15 +350,24 @@ function confirmBox(title, text, okLabel = 'Yes', danger = false) {
   });
 }
 
-async function shareText(title, text) {
+// Phones and tablets can send a text; computers can't, so they get Copy link and Email instead.
+const IS_PHONE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const IS_APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+function smsHref(text) {
+  return `sms:${IS_APPLE ? '&' : '?'}body=${encodeURIComponent(text)}`;
+}
+
+// Open the phone's share sheet (Messages, WhatsApp...) or, failing that, a new text message.
+async function shareText(title, text, url) {
   if (navigator.share) {
-    try { await navigator.share({ title, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share(url ? { title, text: title, url } : { title, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
+  if (IS_PHONE) { location.href = smsHref(url ? `${text}` : text); return; }
   try {
-    await navigator.clipboard.writeText(text);
-    toast('Copied. Paste it into a text message.');
+    await navigator.clipboard.writeText(url || text);
+    toast('Link copied. Paste it into a message or email.');
   } catch {
-    location.href = 'sms:?&body=' + encodeURIComponent(text);
+    toast('Select the link above and copy it.');
   }
 }
 
@@ -421,7 +447,7 @@ async function route() {
 }
 
 /* ================= library ================= */
-const lib = { q: '', type: 'All', tag: 'All', diet: '', by: '', sort: 'az', limit: 60 };
+const lib = { q: '', type: 'All', cuisine: '', diet: '', by: '', sort: 'az', limit: 60 };
 // A to Z, ignoring upper/lower case and accents (so "Ají" sorts with "Aji").
 const abc = (x, y) => String(x).localeCompare(String(y), undefined, { sensitivity: 'base', numeric: true });
 const TYPE_LABELS = { 'Main dish': 'Mains', Side: 'Sides', 'Sauce & dressing': 'Sauces & dressings', Soup: 'Soups', Breakfast: 'Breakfast', Baking: 'Baking', Dessert: 'Desserts', Snack: 'Snacks', Drink: 'Drinks', Basics: 'Basics' };
@@ -438,10 +464,8 @@ function matchesDiet(r, diet) {
 
 async function viewLibrary() {
   const recipes = await loadIndex();
-  const tagCounts = new Map();
-  recipes.forEach((r) => (r.tags || []).forEach((t) => tagCounts.set(t, (tagCounts.get(t) || 0) + 1)));
-  const topTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 14).map((x) => x[0]).sort(abc);
-  if (lib.tag !== 'All' && !topTags.includes(lib.tag)) { topTags.push(lib.tag); topTags.sort(abc); }
+  const cuisines = CUISINE_GROUPS.map(([g]) => g).filter((g) => recipes.some((r) => inCuisine(r, g)));
+  if (lib.cuisine && !cuisines.includes(lib.cuisine)) lib.cuisine = '';
   const people = [...new Map(recipes.map((r) => [r.addedBy, r.addedByName || r.addedBy])).entries()].sort((x, y) => abc(x[1], y[1]));
   const typesHere = RECIPE_TYPES.filter((t) => recipes.some((r) => (r.type || 'Main dish') === t)).sort((x, y) => abc(TYPE_LABELS[x], TYPE_LABELS[y]));
 
@@ -453,7 +477,7 @@ async function viewLibrary() {
     <section class="finder" aria-label="Find a recipe">
       <div class="searchbox">
         <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-        <input id="q" type="search" placeholder="Recipe, ingredient or tag" aria-label="Search recipes" value="${esc(lib.q)}" autocomplete="off">
+        <input id="q" type="search" placeholder="${matchMedia('(max-width: 480px)').matches ? 'Search recipes' : 'Recipe, ingredient or tag'}" aria-label="Search recipes" value="${esc(lib.q)}" autocomplete="off">
         <button type="button" class="clear-q" id="clearQ" aria-label="Clear search" ${lib.q ? '' : 'hidden'}>×</button>
       </div>
       <div class="filter-row">
@@ -468,9 +492,9 @@ async function viewLibrary() {
       </div>
       ${typesHere.length > 1 ? `<div class="type-tabs" role="group" aria-label="Filter by type">
         ${['All', ...typesHere].map((t) => `<button type="button" class="type-tab" data-type="${esc(t)}" aria-pressed="${lib.type === t}">${esc(t === 'All' ? 'Everything' : TYPE_LABELS[t])}</button>`).join('')}</div>` : ''}
-      <div class="chips" role="group" aria-label="Filter by tag">
-        ${['All', ...topTags].map((t) => `<button type="button" class="chip" data-tag="${esc(t)}" aria-pressed="${lib.tag === t}">${esc(t === 'All' ? 'All tags' : t)}</button>`).join('')}
-      </div>
+      ${cuisines.length > 1 ? `<div class="chips" role="group" aria-label="Filter by cuisine">
+        ${['', ...cuisines].map((c) => `<button type="button" class="chip" data-cuisine="${esc(c)}" aria-pressed="${lib.cuisine === c}">${esc(c || 'All cuisines')}</button>`).join('')}
+      </div>` : ''}
     </section>
     <div class="grid" id="grid"></div>`;
 
@@ -478,7 +502,7 @@ async function viewLibrary() {
     const q = lib.q.trim().toLowerCase();
     const list = recipes.filter((r) =>
       (lib.type === 'All' || (r.type || 'Main dish') === lib.type) &&
-      (lib.tag === 'All' || (r.tags || []).includes(lib.tag)) &&
+      (!lib.cuisine || inCuisine(r, lib.cuisine)) &&
       matchesDiet(r, lib.diet) &&
       (!lib.by || r.addedBy === lib.by) &&
       (!q || [r.title, ...(r.tags || []), ...(r.ingredientKeys || []), r.site].join(' ').toLowerCase().includes(q)));
@@ -515,15 +539,15 @@ async function viewLibrary() {
     if (more) more.addEventListener('click', () => { lib.limit += 60; draw(); });
   };
   const resetPage = () => { lib.limit = 60; };
-  const filtersActive = () => Boolean(lib.q.trim() || lib.diet || lib.by || lib.type !== 'All' || lib.tag !== 'All');
-  // Clear all: search, diet, person, type and tag back to the start.
+  const filtersActive = () => Boolean(lib.q.trim() || lib.diet || lib.cuisine || lib.by || lib.type !== 'All');
+  // Clear all: search, cuisine, diet, person and type back to the start.
   function clearAll() {
-    Object.assign(lib, { q: '', diet: '', by: '', type: 'All', tag: 'All' });
+    Object.assign(lib, { q: '', diet: '', cuisine: '', by: '', type: 'All' });
     $('#q').value = '';
     $('#diet').value = '';
     if ($('#by')) $('#by').value = '';
     $$('[data-type]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.type === 'All'));
-    $$('[data-tag]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.tag === 'All'));
+    $$('[data-cuisine]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.cuisine === ''));
     resetPage(); draw();
     $('#q').focus();
   }
@@ -540,10 +564,10 @@ async function viewLibrary() {
     $$('[data-type]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.type === lib.type));
     draw();
   }));
-  $$('[data-tag]').forEach((b) => b.addEventListener('click', () => {
-    lib.tag = b.dataset.tag;
+  $$('[data-cuisine]').forEach((b) => b.addEventListener('click', () => {
+    lib.cuisine = b.dataset.cuisine;
     resetPage();
-    $$('[data-tag]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.tag === lib.tag));
+    $$('[data-cuisine]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.cuisine === lib.cuisine));
     draw();
   }));
 }
@@ -606,10 +630,11 @@ async function viewRecipe(slug) {
         <div class="hero-text">
           <div class="badges">${glutenBadge(r)}${diet.map((d) => `<span class="badge diet">${esc(d)}</span>`).join('')}${(r.tags || []).map((t) => `<span class="badge">${esc(t)}</span>`).join('')}</div>
           <h1>${esc(r.title)}</h1>
+          <p class="print-only print-meta">${[servings ? `Serves ${servings}` : r.yieldText, minutes(r.totalMinutes)].filter(Boolean).map(esc).join(' · ')}</p>
           <p class="hero-meta">${facts.map(esc).join(' · ')}${safeUrl(r.source) ? ` · <a href="${esc(r.source)}" target="_blank" rel="noopener noreferrer">${esc(r.site || 'Original recipe')}</a>` : ''}${calFact}</p>
           <div class="actions">
             <button class="btn peach" type="button" id="cook">${cooking ? 'Stop cooking mode' : 'Start cooking mode'}</button>
-            <button class="btn secondary" type="button" id="share">Text it</button>
+            <button class="btn secondary" type="button" id="share">${IS_PHONE ? 'Text it' : 'Share'}</button>
             <button class="btn secondary" type="button" id="toPlan">Add to meal plan</button>
             <button class="btn secondary" type="button" id="print">Save as PDF</button>
             ${canEdit(r) ? '<a class="btn secondary" href="#/edit/' + esc(r.slug) + '">Edit</a><button class="btn secondary" type="button" id="del">Delete</button>' : ''}
@@ -646,7 +671,7 @@ async function viewRecipe(slug) {
           ${r.steps.map((s, k) => (/:$/.test(s) && s.length < 60
             ? `<div class="step section">${esc(s)}</div>`
             : `<div class="step ${k === cookStep ? 'current' : ''}" data-step="${k}" role="button" tabindex="0"><span class="n">${++stepNo}</span><span>${linkRecipes(s, goesWith, r)}</span></div>`)).join('')}
-          ${r.notes ? `<h3>Notes</h3><p class="notes">${esc(r.notes)}</p>` : ''}
+          ${r.notes ? `<div class="notes-box"><h3>Notes</h3><p class="notes">${esc(r.notes)}</p></div>` : ''}
           ${goesWith.length || usedIn.length ? `<div class="goes-with">
             ${goesWith.length ? `<h3>Goes with</h3><div class="chips">${goesWith.map((x) => `<a class="chip" href="#/r/${esc(x.slug)}" data-from-slug="${esc(r.slug)}" data-from-title="${esc(r.title)}">${esc(x.title)}</a>`).join('')}</div>` : ''}
             ${usedIn.length ? `<h3>Used in</h3><div class="chips">${usedIn.map((x) => `<a class="chip" href="#/r/${esc(x.slug)}" data-from-slug="${esc(r.slug)}" data-from-title="${esc(r.title)}">${esc(x.title)}</a>`).join('')}</div>` : ''}
@@ -714,30 +739,43 @@ async function viewRecipe(slug) {
 
 function shareRecipe(r) {
   openModal({
-    title: 'Text this recipe',
-    body: `<p>This makes a link that opens the recipe without logging in. It has a Save as PDF button, and it stops working after the time you pick.</p>
+    title: IS_PHONE ? 'Text this recipe' : 'Share this recipe',
+    body: `<p>Anyone with this link can open the recipe without logging in, and save it as a PDF. It stops working after the time you pick.</p>
       <div class="field"><label for="days">Link works for</label>
         <select id="days"><option value="3">3 days</option><option value="7" selected>1 week</option><option value="30">1 month</option><option value="90">3 months</option></select></div>
-      <div id="linkOut"></div>`,
-    actions: [
-      {
-        label: 'Make link',
-        onClick: async () => {
-          const { url } = await api('POST', 'share/' + r.slug, { days: Number($('#days').value) });
-          const text = `${r.title}: ${url}`;
-          $('#linkOut').innerHTML = `<div class="link-box">${esc(url)}</div>
-            <div class="row" style="margin-top:10px">
-              <button class="btn" type="button" id="sendIt">Text it</button>
-              <a class="btn secondary" href="sms:?&body=${esc(encodeURIComponent(text))}">Open Messages</a>
-              <button class="btn secondary" type="button" id="copyIt">Copy link</button></div>`;
-          $('#sendIt').addEventListener('click', () => shareText(r.title, text));
-          $('#copyIt').addEventListener('click', async () => {
-            try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { toast('Select the link above and copy it.'); }
-          });
-        },
-      },
-      { label: 'Close', kind: 'secondary' },
-    ],
+      <div id="linkOut" aria-live="polite"><p class="muted">Making the link…</p></div>`,
+    actions: [{ label: 'Close', kind: 'secondary' }],
+    onOpen: (body) => {
+      let made = 0;
+      const make = async () => {
+        const mine = ++made;
+        const out = $('#linkOut', body);
+        out.innerHTML = '<p class="muted">Making the link…</p>';
+        let url;
+        try {
+          ({ url } = await api('POST', 'share/' + r.slug, { days: Number($('#days', body).value) }));
+        } catch (e) {
+          out.innerHTML = `<p class="error">${esc(e.message)}</p>`;
+          return;
+        }
+        if (mine !== made) return; // a newer link is on its way
+        const text = `${r.title}: ${url}`;
+        out.innerHTML = `<a class="link-box" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>
+          <div class="row" style="margin-top:10px">
+            ${IS_PHONE ? '<button class="btn" type="button" id="sendIt">Text it</button>' : ''}
+            <button class="btn ${IS_PHONE ? 'secondary' : ''}" type="button" id="copyIt">Copy link</button>
+            ${IS_PHONE ? '' : `<a class="btn secondary" href="mailto:?subject=${esc(encodeURIComponent(r.title))}&amp;body=${esc(encodeURIComponent(text))}">Email it</a>`}
+          </div>
+          ${IS_PHONE ? '' : '<p class="fine">To text it from a computer, copy the link and paste it into a message on your phone, or use Messages on a Mac.</p>'}`;
+        const send = $('#sendIt', out);
+        if (send) send.addEventListener('click', () => shareText(r.title, text, url));
+        $('#copyIt', out).addEventListener('click', async () => {
+          try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { toast('Press and hold the link above to copy it.'); }
+        });
+      };
+      $('#days', body).addEventListener('change', make);
+      make();
+    },
   });
 }
 
@@ -1292,7 +1330,11 @@ async function viewPlan() {
 // 3 meals and 2 snacks from your recipes that land close to the day's MyPlate amounts.
 // Everything is worked out here in the browser from the nutrition summary in the recipe list.
 const dayPrefs = (() => {
-  try { return { easy: true, soy: true, diet: '', ...JSON.parse(localStorage.getItem('dayPrefs')) }; } catch { return { easy: true, soy: true, diet: '' }; }
+  try {
+    const p = { easy: true, diet: '', ...JSON.parse(localStorage.getItem('dayPrefs')) };
+    p.diet = normalizeDiet([p.diet])[0] || '';
+    return p;
+  } catch { return { easy: true, diet: '' }; }
 })();
 function saveDayPrefs() { try { localStorage.setItem('dayPrefs', JSON.stringify(dayPrefs)); } catch { /* ignore */ } }
 function loadSavedDay() {
@@ -1318,7 +1360,7 @@ async function viewDay() {
   let pools = {};
   let note = '';
 
-  const extras = () => (dayPrefs.soy ? [soyMilkExtra(calories)] : []);
+  const extras = () => [];
   const makePools = () => {
     const res = dayPools(recipes, { easy: dayPrefs.easy, filter: (r) => matchesDiet(r, dayPrefs.diet) });
     pools = res.pools;
@@ -1349,7 +1391,6 @@ async function viewDay() {
         <label class="pick">Daily calories <select id="dCal">${CALORIE_LEVELS.filter((c) => c >= 1200).map((c) => `<option value="${c}" ${c === calories ? 'selected' : ''}>${c.toLocaleString()}${c === 2000 ? ' (most adults)' : ''}</option>`).join('')}</select></label>
         <label class="pick">Diet <select id="dDiet"><option value="">Any</option>${DIET_CHOICES.map((d) => `<option ${d === dayPrefs.diet ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>
         <label class="check"><input type="checkbox" id="dEasy" ${dayPrefs.easy ? 'checked' : ''}> Easy only (${EASY_MINUTES} min or less)</label>
-        <label class="check"><input type="checkbox" id="dSoy" ${dayPrefs.soy ? 'checked' : ''}> Add fortified soy milk for dairy</label>
       </div>
       <p class="fine" id="dNote"></p>
     </div>
@@ -1384,9 +1425,7 @@ async function viewDay() {
           <button class="btn secondary small" type="button" data-swap="${slot.key}" ${isLocked ? 'disabled' : ''} aria-label="Swap ${esc(slot.label)}">Swap</button>
           <button class="btn ${isLocked ? '' : 'ghost'} small" type="button" data-lock="${slot.key}" aria-pressed="${isLocked}" aria-label="Keep ${esc(slot.label)} when making a new day">${isLocked ? 'Kept' : 'Keep'}</button>
         </div></div>`;
-    }).join('') + (ex.length ? `<div class="day-slot extra"><div class="slot-body"><div class="slot-name">With meals</div>
-        <h3>Fortified soy milk</h3><p class="slot-meta">${formatQty(ex[0].portion)} cups through the day (a cup with each meal) · about ${Math.round((ex[0].n.k * ex[0].portion) / 10) * 10} calories</p>
-        <p class="slot-groups">Counts as dairy on MyPlate. Pick one with added calcium and vitamin D.</p></div></div>` : '');
+    }).join('');
 
     const tot = dayTotals([...Object.values(day), ...ex]);
     const tg = plateTargets(calories);
@@ -1477,7 +1516,6 @@ async function viewDay() {
   $('#dCal').addEventListener('change', (e) => { calories = Number(e.target.value); saveCalories(calories); rebuild(null); });
   $('#dDiet').addEventListener('change', (e) => { dayPrefs.diet = e.target.value; saveDayPrefs(); rebuild(null); });
   $('#dEasy').addEventListener('change', (e) => { dayPrefs.easy = e.target.checked; saveDayPrefs(); rebuild(null); });
-  $('#dSoy').addEventListener('change', (e) => { dayPrefs.soy = e.target.checked; saveDayPrefs(); rebuild(null); });
   rebuild(Object.keys(saved.slugs || {}).length ? saved.slugs : null);
 }
 

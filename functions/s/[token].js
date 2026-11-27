@@ -30,6 +30,7 @@ export async function onRequestGet({ params, env }) {
     return new Response(page('Recipe not found', `<main class="share-wrap"><div class="panel"><h1>This recipe was removed</h1></div></main>`), { status: 404, headers });
   }
   const r = file.data;
+  const img = /^https:\/\//i.test(String(r.image || '')) ? r.image : '';
   const swaps = suggestSwaps(r.ingredients.map((i) => i.text));
   const facts = [minutes(r.totalMinutes), r.servings ? `Serves ${r.servings}` : r.yieldText, r.gluten === 'gf' ? 'Gluten-free' : '', r.dairy === 'df' ? 'Dairy-free' : ''].filter(Boolean);
   const meta = `
@@ -38,11 +39,15 @@ export async function onRequestGet({ params, env }) {
 ${r.image ? `<meta property="og:image" content="${e(r.image)}">` : ''}`;
   const body = `
 <main class="share-wrap">
-  <header class="recipe-hero">
-    ${r.tags && r.tags.length ? `<div class="badges">${r.tags.slice(0, 6).map((t) => `<span class="badge">${e(t)}</span>`).join('')}</div>` : ''}
-    <h1>${e(r.title)}</h1>
-    ${facts.length ? `<p class="hero-meta">${facts.map(e).join(' · ')}</p>` : ''}
-    <div class="actions no-print"><button class="btn peach" type="button" onclick="window.print()">Save as PDF or print</button></div>
+  <header class="recipe-hero${img ? ' with-image' : ''}">
+    <div class="hero-text">
+      ${r.tags && r.tags.length ? `<div class="badges">${r.tags.slice(0, 6).map((t) => `<span class="badge">${e(t)}</span>`).join('')}</div>` : ''}
+      <h1>${e(r.title)}</h1>
+      <p class="print-only print-meta">${e([r.servings ? `Serves ${r.servings}` : r.yieldText, minutes(r.totalMinutes)].filter(Boolean).join(' · '))}</p>
+      ${facts.length ? `<p class="hero-meta">${facts.map(e).join(' · ')}</p>` : ''}
+      <div class="actions no-print"><button class="btn peach" type="button" onclick="window.print()">Save as PDF or print</button></div>
+    </div>
+    ${img ? `<div class="hero-img"><img class="photo" src="${e(img)}" alt="" referrerpolicy="no-referrer" onerror="this.closest('header').classList.remove('with-image');this.parentNode.remove()"></div>` : ''}
   </header>
   ${r.description ? `<p class="lede">${e(r.description)}</p>` : ''}
   <div class="cols">
@@ -51,7 +56,7 @@ ${r.image ? `<meta property="og:image" content="${e(r.image)}">` : ''}`;
     </section>
     <section class="panel steps-panel"><h2>Steps</h2>
       ${r.steps.map((s, k) => `<div class="step"><span class="n">${k + 1}</span><div>${e(s)}</div></div>`).join('')}
-      ${r.notes ? `<h3>Notes</h3><p>${e(r.notes)}</p>` : ''}
+      ${r.notes ? `<div class="notes-box"><h3>Notes</h3><p>${e(r.notes)}</p></div>` : ''}
       ${r.source ? `<p class="source">Original recipe: ${e(r.site || r.source)}</p>` : ''}
     </section>
   </div>
