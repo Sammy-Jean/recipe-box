@@ -1,4 +1,5 @@
 // All the server endpoints the web app talks to, under /api/...
+import { openList, listText, rebuildWrites } from '../../lib/recipe-list.js';
 import { signToken, sessionCookie, SESSION_DAYS, hashPassword } from '../../lib/auth.js';
 import { getStore, readJSON, updateJSON } from '../../lib/store.js';
 import { scrapeUrl, fetchPreviewImage } from '../../lib/scrape.js';
@@ -58,20 +59,12 @@ async function fillMissingPhoto(input) {
 // (Links between recipes, like "1 cup Salsa Verde", are found by the app when you open a
 // recipe, so the server doesn't need to work them out when saving.)
 
-function sortIndex(idx) {
-  idx.recipes = Array.isArray(idx.recipes) ? idx.recipes : [];
-  idx.recipes.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  idx.updatedAt = new Date().toISOString();
-  return idx;
-}
-
 // Save new recipes and add them to the recipe list, all in one commit.
 // Returns { saved: [recipe], failed: [{ title, error }] }.
 async function addRecipes(store, inputs, user, message) {
-  return store.transaction(['index.json'], (cur) => {
-    const idx = cur['index.json'] || { recipes: [] };
-    idx.recipes = Array.isArray(idx.recipes) ? idx.recipes : [];
-    const taken = new Set(idx.recipes.map((x) => x.slug));
+  return store.transaction(['slugs.json'], async (cur, read) => {
+    const list = await openList(cur, read);
+    const taken = list.takenSlugs();
     const writes = {};
     const saved = [];
     const failed = [];
@@ -79,14 +72,13 @@ async function addRecipes(store, inputs, user, message) {
       try {
         const recipe = buildRecipe(input, { slug: uniqueSlug(input.title || 'recipe', taken), user });
         writes[`recipes/${recipe.slug}.json`] = recipe;
-        idx.recipes.push(indexEntry(recipe));
+        await list.add(indexEntry(recipe));
         saved.push(recipe);
       } catch (e) {
         failed.push({ title: String(input?.title || 'Untitled').slice(0, 160), error: e.message });
       }
     }
-    if (saved.length) writes['index.json'] = sortIndex(idx);
-    return { writes, value: { saved, failed } };
+    return { writes: saved.length ? { ...writes, ...list.writes() } : {}, value: { saved, failed } };
   }, message);
 }
 
@@ -127,9 +119,8 @@ async function handle(ctx) {
 
   // ---------- recipes ----------
   if (route === 'recipes' && method === 'GET') {
-    // Pass the saved list straight through without unpacking it (keeps this fast with thousands of recipes).
-    const text = await store.getText('index.json');
-    return new Response(text || '{"recipes":[]}', { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+    // Join the small list files as text without unpacking them (keeps this fast with thousands of recipes).
+    return new Response(await listText(store), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
   }
 
   if (route === 'recipes' && method === 'POST') {
@@ -168,21 +159,19 @@ async function handle(ctx) {
       const existing = await store.get(path);
       if (existing && input.source && input.source !== existing.data.source) await fillMissingPhoto(input);
     }
-    const result = await store.transaction([path, 'index.json'], (cur) => {
+    const result = await store.transaction([path, 'slugs.json'], async (cur, read) => {
       const old = cur[path];
       if (!old) throw httpError(404, 'Recipe not found.');
       if (!can.editRecipe(user, old)) throw httpError(403, 'Only the person who added this recipe (or the owner) can change it.');
-      const idx = cur['index.json'] || { recipes: [] };
-      idx.recipes = Array.isArray(idx.recipes) ? idx.recipes : [];
-      const i = idx.recipes.findIndex((x) => x.slug === slug);
+      const list = await openList(cur, read);
       if (method === 'DELETE') {
-        if (i >= 0) idx.recipes.splice(i, 1);
-        return { writes: { [path]: null, 'index.json': sortIndex(idx) }, value: { ok: true } };
+        await list.remove(slug);
+        return { writes: { [path]: null, ...list.writes() }, value: { ok: true } };
       }
       if (method === 'PUT') {
         const recipe = buildRecipe(input, { slug, user, existing: old });
-        if (i >= 0) idx.recipes[i] = indexEntry(recipe); else idx.recipes.push(indexEntry(recipe));
-        return { writes: { [path]: recipe, 'index.json': sortIndex(idx) }, value: { recipe } };
+        await list.replace(indexEntry(recipe));
+        return { writes: { [path]: recipe, ...list.writes() }, value: { recipe } };
       }
       throw httpError(405, 'Not allowed.');
     }, `${method === 'DELETE' ? 'Delete' : 'Edit'} recipe: ${slug} (by ${user.username})`);
@@ -303,7 +292,8 @@ async function handle(ctx) {
       const f = await store.get(`recipes/${n}`);
       if (f && f.data && f.data.slug) entries.push(indexEntry(f.data));
     }
-    await store.transaction(['index.json'], () => ({ writes: { 'index.json': sortIndex({ recipes: entries }) } }), 'Rebuild recipe list');
+    const writes = await rebuildWrites(store, entries);
+    await store.transaction([], () => ({ writes }), 'Rebuild recipe list');
     return json({ count: entries.length });
   }
 
