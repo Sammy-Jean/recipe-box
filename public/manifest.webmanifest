@@ -1,0 +1,9 @@
+{
+  "name": "Recipe Box",
+  "short_name": "Recipes",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F3F6F4",
+  "theme_color": "#1F3A2E",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

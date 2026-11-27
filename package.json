@@ -1,0 +1,11 @@
+{
+  "name": "recipe-box",
+  "private": true,
+  "type": "module",
+  "description": "A private recipe website on Cloudflare Pages, saving to a private GitHub repo.",
+  "scripts": {
+    "dev": "node tests/dev-server.mjs",
+    "test": "node tests/server.test.mjs && node tests/github-store.test.mjs && node --test tests/nutrition.test.mjs tests/photo-link.test.mjs tests/day.test.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": ["/shared/*", "/app.css", "/icon.svg", "/manifest.webmanifest"]
+}

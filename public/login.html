@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1F3A2E">
+<title>Log in · Recipe Box</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="login-body">
+<form class="login-card" id="loginForm" novalidate>
+  <h1>Recipe Box</h1>
+  <p>Our private recipes. Log in to see them.</p>
+  <div class="field">
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+  </div>
+  <p class="error hidden" id="err" role="alert"></p>
+  <button class="btn" type="submit" id="go">Log in</button>
+</form>
+<script src="/login.js"></script>
+</body>
+</html>
