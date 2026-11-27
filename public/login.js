@@ -17,7 +17,8 @@ form.addEventListener('submit', async (e) => {
     const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Login failed.');
-    location.href = '/';
+    // Go on to the recipe they were opening (from a shared link), or the home page.
+    location.href = '/' + (location.hash.startsWith('#/') ? location.hash : '');
   } catch (ex) {
     err.textContent = ex.message;
     err.classList.remove('hidden');

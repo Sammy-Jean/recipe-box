@@ -217,17 +217,6 @@ async function handle(ctx) {
     }
   }
 
-  // ---------- share links ----------
-  if (parts[0] === 'share' && parts.length === 2 && method === 'POST') {
-    const slug = parts[1];
-    if (!validSlug(slug) || !(await store.get(`recipes/${slug}.json`))) throw httpError(404, 'Recipe not found.');
-    const { days = 7 } = await body(request);
-    const d = Math.min(Math.max(Number(days) || 7, 1), 90);
-    const token = await signToken({ t: 'share', s: slug, by: user.username, exp: Date.now() + d * 86400000 }, requireSecret(env));
-    const url = new URL(`/s/${token}`, request.url).toString();
-    return json({ url, days: d });
-  }
-
   // ---------- people ----------
   // Anyone who is logged in can add a person. Only the owner can see the list,
   // change someone, or remove them.

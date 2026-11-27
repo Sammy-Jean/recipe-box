@@ -18,6 +18,12 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 let me = null;
+
+// Settings this browser remembers (Build my day picks, calories, diet, swaps) are kept per
+// person, so two people who share a phone or tablet each get their own.
+function myKey(name) { return me ? `${name}:${me.username}` : name; }
+function readMine(name) { try { return localStorage.getItem(myKey(name)); } catch { return null; } }
+function writeMine(name, value) { try { localStorage.setItem(myKey(name), value); } catch { /* storage off */ } }
 let indexCache = null;
 const recipeCache = new Map();
 
@@ -29,7 +35,7 @@ async function api(method, path, body) {
   }
   const res = await fetch('/api/' + path, init);
   if (res.status === 401) {
-    location.href = '/login';
+    location.href = '/login' + (location.hash.startsWith('#/') ? location.hash : '');
     throw new Error('Please log in.');
   }
   const data = await res.json().catch(() => ({}));
@@ -183,13 +189,17 @@ function glutenBadge(r) {
 }
 
 // Which swaps to show (remembered on this device).
-const swapPrefs = (() => {
-  try { return JSON.parse(localStorage.getItem('swapPrefs')) || { gf: true, df: false }; } catch { return { gf: true, df: false }; }
-})();
-function loadCalories() {
-  try { const n = Number(localStorage.getItem('dailyCalories')); return CALORIE_LEVELS.includes(n) ? n : 2000; } catch { return 2000; }
+const swapPrefs = { gf: true, df: false };
+function loadSwapPrefs() {
+  let saved = null;
+  try { saved = JSON.parse(readMine('swapPrefs')); } catch { /* not saved yet */ }
+  Object.assign(swapPrefs, { gf: true, df: false }, saved || {});
 }
-function saveCalories(n) { try { localStorage.setItem('dailyCalories', String(n)); } catch { /* ignore */ } }
+function loadCalories() {
+  const n = Number(readMine('dailyCalories'));
+  return CALORIE_LEVELS.includes(n) ? n : 2000;
+}
+function saveCalories(n) { writeMine('dailyCalories', String(n)); }
 
 /* ================= nutrition panel (all worked out in the browser) ================= */
 const DAILY_VALUE = { fat: 78, satFat: 20, cholesterol: 300, sodium: 2300, carbs: 275, fiber: 28, protein: 50 };
@@ -292,7 +302,7 @@ function withDiet(data) {
   return { ...data, diet: dietLabels(clean, data.servings, type, est, tags), nutri };
 }
 
-function saveSwapPrefs() { try { localStorage.setItem('swapPrefs', JSON.stringify(swapPrefs)); } catch { /* ignore */ } }
+function saveSwapPrefs() { writeMine('swapPrefs', JSON.stringify(swapPrefs)); }
 
 let toastTimer;
 function toast(msg) {
@@ -358,14 +368,14 @@ function smsHref(text) {
 }
 
 // Open the phone's share sheet (Messages, WhatsApp...) or, failing that, a new text message.
-async function shareText(title, text, url) {
+async function shareText(title, text) {
   if (navigator.share) {
-    try { await navigator.share(url ? { title, text: title, url } : { title, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ title, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
-  if (IS_PHONE) { location.href = smsHref(url ? `${text}` : text); return; }
+  if (IS_PHONE) { location.href = smsHref(text); return; }
   try {
-    await navigator.clipboard.writeText(url || text);
-    toast('Link copied. Paste it into a message or email.');
+    await navigator.clipboard.writeText(text);
+    toast('Copied. Paste it into a message or email.');
   } catch {
     toast('Select the link above and copy it.');
   }
@@ -737,44 +747,35 @@ async function viewRecipe(slug) {
   draw();
 }
 
+// A recipe's permanent address. Only people with a login can open it; anyone who isn't
+// logged in goes to the login page first and then straight to the recipe.
+function recipeLink(slug) {
+  return `${location.origin}/#/r/${encodeURIComponent(slug)}`;
+}
+
 function shareRecipe(r) {
+  const url = recipeLink(r.slug);
+  const text = `${r.title}: ${url}`;
+  // Phones: straight to the share sheet (Messages, WhatsApp, email...).
+  if (IS_PHONE && navigator.share) {
+    navigator.share({ title: r.title, text: r.title, url }).catch(() => {});
+    return;
+  }
   openModal({
     title: IS_PHONE ? 'Text this recipe' : 'Share this recipe',
-    body: `<p>Anyone with this link can open the recipe without logging in, and save it as a PDF. It stops working after the time you pick.</p>
-      <div class="field"><label for="days">Link works for</label>
-        <select id="days"><option value="3">3 days</option><option value="7" selected>1 week</option><option value="30">1 month</option><option value="90">3 months</option></select></div>
-      <div id="linkOut" aria-live="polite"><p class="muted">Making the link…</p></div>`,
+    body: `<p>This is the recipe's own link. Only people with a login to your recipe box can open it. If they're not logged in, they log in first and then land on the recipe.</p>
+      <a class="link-box" href="${esc(url)}">${esc(url)}</a>
+      <div class="row">
+        ${IS_PHONE ? `<a class="btn" href="${esc(smsHref(text))}">Text it</a>` : ''}
+        <button class="btn ${IS_PHONE ? 'secondary' : ''}" type="button" id="copyIt">Copy link</button>
+        ${IS_PHONE ? '' : `<a class="btn secondary" href="mailto:?subject=${esc(encodeURIComponent(r.title))}&amp;body=${esc(encodeURIComponent(text))}">Email it</a>`}
+      </div>
+      ${IS_PHONE ? '' : '<p class="fine">To text it from a computer, copy the link and paste it into a message on your phone, or use Messages on a Mac.</p>'}`,
     actions: [{ label: 'Close', kind: 'secondary' }],
     onOpen: (body) => {
-      let made = 0;
-      const make = async () => {
-        const mine = ++made;
-        const out = $('#linkOut', body);
-        out.innerHTML = '<p class="muted">Making the link…</p>';
-        let url;
-        try {
-          ({ url } = await api('POST', 'share/' + r.slug, { days: Number($('#days', body).value) }));
-        } catch (e) {
-          out.innerHTML = `<p class="error">${esc(e.message)}</p>`;
-          return;
-        }
-        if (mine !== made) return; // a newer link is on its way
-        const text = `${r.title}: ${url}`;
-        out.innerHTML = `<a class="link-box" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>
-          <div class="row" style="margin-top:10px">
-            ${IS_PHONE ? '<button class="btn" type="button" id="sendIt">Text it</button>' : ''}
-            <button class="btn ${IS_PHONE ? 'secondary' : ''}" type="button" id="copyIt">Copy link</button>
-            ${IS_PHONE ? '' : `<a class="btn secondary" href="mailto:?subject=${esc(encodeURIComponent(r.title))}&amp;body=${esc(encodeURIComponent(text))}">Email it</a>`}
-          </div>
-          ${IS_PHONE ? '' : '<p class="fine">To text it from a computer, copy the link and paste it into a message on your phone, or use Messages on a Mac.</p>'}`;
-        const send = $('#sendIt', out);
-        if (send) send.addEventListener('click', () => shareText(r.title, text, url));
-        $('#copyIt', out).addEventListener('click', async () => {
-          try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { toast('Press and hold the link above to copy it.'); }
-        });
-      };
-      $('#days', body).addEventListener('change', make);
-      make();
+      $('#copyIt', body).addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { toast('Press and hold the link above to copy it.'); }
+      });
     },
   });
 }
@@ -1329,19 +1330,19 @@ async function viewPlan() {
 /* ================= build my day ================= */
 // 3 meals and 2 snacks from your recipes that land close to the day's MyPlate amounts.
 // Everything is worked out here in the browser from the nutrition summary in the recipe list.
-const dayPrefs = (() => {
-  try {
-    const p = { easy: true, diet: '', ...JSON.parse(localStorage.getItem('dayPrefs')) };
-    p.diet = normalizeDiet([p.diet])[0] || '';
-    return p;
-  } catch { return { easy: true, diet: '' }; }
-})();
-function saveDayPrefs() { try { localStorage.setItem('dayPrefs', JSON.stringify(dayPrefs)); } catch { /* ignore */ } }
+const dayPrefs = { easy: true, diet: '' };
+function loadDayPrefs() {
+  let saved = null;
+  try { saved = JSON.parse(readMine('dayPrefs')); } catch { /* not saved yet */ }
+  Object.assign(dayPrefs, { easy: true, diet: '' }, saved || {});
+  dayPrefs.diet = normalizeDiet([dayPrefs.diet])[0] || '';
+}
+function saveDayPrefs() { writeMine('dayPrefs', JSON.stringify(dayPrefs)); }
 function loadSavedDay() {
-  try { return JSON.parse(localStorage.getItem('myDay')) || { slugs: {}, locked: [] }; } catch { return { slugs: {}, locked: [] }; }
+  try { return JSON.parse(readMine('myDay')) || { slugs: {}, locked: [] }; } catch { return { slugs: {}, locked: [] }; }
 }
 function saveDay(day, locked) {
-  try { localStorage.setItem('myDay', JSON.stringify({ slugs: Object.fromEntries(Object.entries(day).filter(([, x]) => x).map(([k, x]) => [k, x.recipe.slug])), locked: [...locked] })); } catch { /* ignore */ }
+  writeMine('myDay', JSON.stringify({ slugs: Object.fromEntries(Object.entries(day).filter(([, x]) => x).map(([k, x]) => [k, x.recipe.slug])), locked: [...locked] }));
 }
 function portionText(p) {
   return p === 1 ? '1 serving' : `${formatQty(p)} ${p > 1 ? 'servings' : 'of a serving'}`;
@@ -1352,6 +1353,7 @@ function groupLine(n, portion) {
 }
 
 async function viewDay() {
+  loadDayPrefs();
   const recipes = await loadIndex();
   let calories = loadCalories();
   const saved = loadSavedDay();
@@ -1678,6 +1680,7 @@ async function viewPeople() {
 async function start() {
   try {
     me = (await api('GET', 'me')).user;
+    loadSwapPrefs();
   } catch {
     return;
   }
