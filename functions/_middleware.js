@@ -1,10 +1,10 @@
 // Runs before every request: blocks anyone who isn't logged in, and keeps search engines out.
 import { currentUser } from '../lib/app.js';
 
-const PUBLIC_PATHS = new Set(['/login', '/login.html', '/api/login', '/robots.txt', '/icon.svg', '/manifest.webmanifest', '/app.css', '/login.js']);
+const PUBLIC_PATHS = new Set(['/login', '/login.html', '/api/login', '/robots.txt', '/icon.svg', '/manifest.webmanifest', '/app.css', '/login.js', '/sw.js']);
 
 function isPublic(path) {
-  return PUBLIC_PATHS.has(path) || path.startsWith('/s/');
+  return PUBLIC_PATHS.has(path) || path.startsWith('/s/') || path.startsWith('/icons/');
 }
 
 function withSecurityHeaders(res, path) {

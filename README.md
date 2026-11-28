@@ -74,21 +74,32 @@ If you forget a variable, add it under your project's **Settings → Variables a
 
 ## Everyday use
 
-The home page is a search box and a short menu: **Add a recipe**, **Browse recipes**, **Build my day**, **Plan my week**, **Shopping list** and **What can I make?** Below that are today's meals, **My recipes** and the recipes you opened lately. Recipes only show up once you search or tap **Browse recipes**.
+The home page is a search box and a short menu: **Add a recipe**, **Browse recipes**, **Build my day**, **Plan my week**, **Shopping list** and **What can I make?** Below that are today's meals, **My favorites**, **Family favorites / New this week**, and the recipes you opened lately. Recipes only show up once you search or tap **Browse recipes**.
 
 | To... | Do this |
 |---|---|
 | Find a recipe | Type in the search box on the home page. Recipes with your words in the name come first. For diet, meal and cuisine filters, tap **Filter** under the results or **Browse recipes**. |
-| Keep a recipe in My recipes | Open it and tap **Add to My recipes** (tap again to take it out). Recipes you add yourself go there too. Everyone has their own list, and it follows you to any device. |
+| Keep a favorite | Open a recipe and tap **Favorite** (tap again to take it out). Everyone has their own favorites, and they follow you to any device. |
+| Sort favorites into collections | On a favorite, tap **Add to a collection** (or **Change collections**) and tick or start one, like "Thanksgiving" or "Quick lunches". Rename or delete them under **My favorites → Edit collections**. |
+| Mark that you cooked something | Tap **Made it** on the recipe. Everyone sees "Made 3 times · last on Nov 20 by Mom". Tap it again the same day to undo. |
+| See what the family likes | **Family favorites** on the home page shows the recipes the most people favorited. **New this week** shows what was added in the last 7 days. |
 | Save a recipe from a website | **Add → From a link**, paste, check it over, **Save** |
+| Save one from Instagram, TikTok, Facebook, a text or an email | **Add → Paste text**. Copy the caption or message, paste it, tap **Sort it into a recipe**, check the boxes, **Save**. You can paste the post's link too, so you can find the video again. |
 | Save lots at once | **Add → Lots of links**, paste one per line |
 | Import a spreadsheet | **Add → Spreadsheet**, download the template, fill it in, save as CSV, upload |
 | See swaps | Open a recipe and tap **Show GF swaps** or **Show DF swaps** |
+| Grams instead of cups | Tap **Grams** above the ingredients. Cups and pounds become grams (ml for liquids), spoons stay as they are, and oven temperatures switch to °C. The site remembers your choice. |
+| Time something | Tap any time in a step, like **⏱ 25 minutes**. The timer stays on screen while you move around the site, and beeps (and buzzes on Android) when it's done. Keep the screen on with cooking mode. |
 | See nutrition and MyPlate | Open a recipe and scroll to **Nutrition**, or tap the calories under the title. Pick your daily calories once and the site remembers it on that device. |
 | Plan meals | **Meal plan**, tap **+ Add** on a day. Use the arrows or the date box to change weeks. |
+| Move a meal | Tap **Move** on the meal and pick the day (this week or next). |
+| Reuse a week | **Meal plan → Menus**. Save this week as a menu ("Taco week"), or add a saved menu, or the week before, to any week. |
 | Shop | The shopping list under the plan updates by itself. Tap **Text list** to send it to your phone. |
+| Use it with no signal | Open the site once with a connection. After that, your meal plan, shopping list and any recipe you've opened still open with no signal, and a strip at the top says you're offline. Checkmarks you make offline are kept on the phone and saved when the signal comes back. Adding or changing recipes needs a connection. |
+| Put it on your home screen | iPhone: open the site in Safari, tap Share, then **Add to Home Screen**. Android: Chrome menu, then **Add to Home screen** or **Install app**. |
 | Text a recipe | Open it and tap **Text it** (on a computer: **Share**, then **Copy link** or **Email it**) |
 | Save a PDF | **Save as PDF** on any recipe, then choose "Save as PDF" in the print window |
+| Delete a recipe | **Edit**, then **Delete recipe** at the bottom |
 | Add a friend or family member | **People** (anyone can add) |
 | See everyone, change someone's password or remove them | **People** (owner only) |
 | Change your own password | Change `OWNER_PASSWORD` in Cloudflare and redeploy |
@@ -139,7 +150,8 @@ It runs in your browser in a split second and costs no extra server requests. It
 
 - **Photos.** Recipes you add from a link save that page's preview photo link (its og:image). The picture itself is never downloaded or stored; it loads from the recipe site. Everything else gets cover art drawn by the site: the color shows the cuisine and the icon shows the kind of dish. It takes no storage. Paste a photo link in **Edit** anytime to use a real picture.
 
-- **Your recipes are yours.** Every recipe is a readable file in `recipe-box-data/recipes/`, with a full history of every change. Each person's meal plans are in `plans/`, their My recipes list in `mine/` and their kitchen list in `pantry/`. If you delete one by mistake, GitHub's history still has it.
+- **Offline on iPhone** works best from the home screen icon. Safari clears saved website data for sites that aren't on the home screen if you don't visit for a while, so the offline copy may need a visit with signal first. Logging out clears the offline copy from that device.
+- **Your recipes are yours.** Every recipe is a readable file in `recipe-box-data/recipes/`, with a full history of every change. Each person's meal plans are in `plans/`, their favorites and collections in `mine/`, their saved menus in `menus/` and their kitchen list in `pantry/`. Everyone's **Made it** marks are in `made.json`. If you delete one by mistake, GitHub's history still has it.
 - **If you edit files directly on GitHub,** go to **People → Rebuild recipe list** afterward so the site picks up the changes.
 - **Swaps and gluten/dairy labels are matched by ingredient name.** They're helpful reminders, not a guarantee. Always check product labels for anyone with celiac disease or a milk allergy.
 - **Free plan limits:** 100,000 server requests a day, far more than a family site uses. Cloudflare's free plan also allows only about 10 ms of computing per request. The site is built for that: the recipe list is stored in small files of 150 recipes (`index/0001.json`, `index/0002.json`, … plus `slugs.json`, which says which file each recipe is in), so a save only rewrites one small file. With all 1,935 starter recipes loaded, saving a batch of 25 takes about 4 ms and an edit about 3 ms.
@@ -160,7 +172,9 @@ Tests: `npm test` (server, GitHub storage and nutrition checks).
 
 ```
 public/            the website (pages, styles, app code)
-  shared/          ingredient parsing, swaps, shopping lists, nutrition (used by site and server)
+  sw.js            the offline copy (fresh from the internet when there's a signal)
+  icons/           home screen icons
+  shared/          ingredient parsing, swaps, shopping lists, nutrition, pasted-text reader
 functions/         server code Cloudflare runs
   _middleware.js   login check and privacy headers on every request
   api/[[path]].js  everything under /api/

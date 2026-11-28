@@ -466,3 +466,58 @@ export function dayTips(totals, calories) {
   if (totals.k > calories * 1.15) tips.push('A bit over on calories: have a smaller portion at dinner.');
   return tips;
 }
+
+// ---------- Cups to grams ----------
+// Shows an ingredient in grams (or ml for liquids), using the same USDA weights as the
+// nutrition estimate. Spoons, cans, cloves and counts stay as they are, since metric
+// recipes use those too. Returns null when there's nothing to change.
+const ML_PER_TSP = 4.92892;
+const LIQUID_FOODS = new Set(['water', 'broth', 'almond milk', 'soy milk', 'coconut milk', 'coconut water', 'wine', 'coffee/tea',
+  'lime/lemon juice', 'pineapple juice', 'vinegar', 'cider vinegar', 'balsamic vinegar', 'oil', 'tamari', 'fish sauce',
+  'worcestershire', 'hot sauce', 'maple syrup', 'tomato sauce', 'marinara', 'enchilada sauce', 'dressing', 'teriyaki sauce']);
+const LIQUID_WORDS = /\b(milk|broth|stock|water|juice|wine|vinegar|oil|cream|coffee|tea|syrup|soda|sauce|aminos|beer|liqueur|rum|vodka|brine|dressing|kombucha|lemonade)\b/i;
+const METRIC_VOLUME = new Set(['cup', 'fl oz', 'pint', 'quart', 'gallon']);
+
+function roundMetric(v, kind) {
+  if (kind === 'g' && v >= 1000) return { n: String(Math.round(v / 100) / 10), u: 'kg' };
+  if (kind === 'ml' && v >= 1000) return { n: String(Math.round(v / 100) / 10), u: 'l' };
+  let n;
+  if (kind === 'ml') n = v >= 100 ? Math.round(v / 10) * 10 : v >= 10 ? Math.round(v / 5) * 5 : Math.max(1, Math.round(v));
+  else n = v >= 100 ? Math.round(v / 5) * 5 : v >= 10 ? Math.round(v) : Math.max(0.5, Math.round(v * 2) / 2);
+  return { n: String(n), u: kind };
+}
+
+export function metricText(line, factor = 1) {
+  const ing = parseIngredient(line);
+  if (!ing || ing.qty == null || !ing.unit) return null;
+  const u = ing.unit;
+  let perUnit = null;
+  let kind = 'g';
+  if (NUTRI_WEIGHT_G[u] && u !== 'g' && u !== 'kg') perUnit = NUTRI_WEIGHT_G[u];
+  else if (u === 'stick' && /butter/i.test(ing.name)) perUnit = 113;
+  else if (METRIC_VOLUME.has(u)) {
+    const hit = lineToGrams(line);
+    const liquid = (hit.food && LIQUID_FOODS.has(hit.food.id)) || (!hit.food && LIQUID_WORDS.test(ing.name));
+    const mid = ing.qtyMax != null ? (ing.qty + ing.qtyMax) / 2 : ing.qty;
+    if (liquid) { perUnit = NUTRI_VOLUME_TSP[u] * ML_PER_TSP; kind = 'ml'; }
+    else if (hit.grams > 0 && mid > 0) perUnit = hit.grams / mid;
+    // Not a liquid, and no weight on file for it: leave it in cups rather than guess.
+  }
+  if (!perUnit) return null;
+  const a = roundMetric(ing.qty * factor * perUnit, kind);
+  if (ing.qtyMax == null) return `${a.n} ${a.u} ${ing.name}`;
+  const b = roundMetric(ing.qtyMax * factor * perUnit, kind);
+  return a.u === b.u ? `${a.n}–${b.n} ${b.u} ${ing.name}` : `${a.n} ${a.u}–${b.n} ${b.u} ${ing.name}`;
+}
+
+// Oven temperatures in a step, in Celsius: "350°F" -> "175°C". Steps that already
+// give Celsius are left alone.
+const toC = (f) => Math.round(((Number(f) - 32) * 5) / 9 / 10) * 10; // to the nearest 10, the way oven dials read
+export function metricTemps(text) {
+  const s = String(text || '');
+  if (/\d\s*°\s*C\b|degrees\s*(C|Celsius)\b/i.test(s)) return s;
+  return s
+    .replace(/\b(\d{3})\s*(?:-|–|to)\s*(\d{3})\s*(?:°|º|degrees)?\s*(?:F\b|Fahrenheit\b)/gi, (_, a, b) => `${toC(a)}–${toC(b)}°C`)
+    .replace(/\b(\d{3})\s*(?:°|º|degrees)?\s*(?:F\b|Fahrenheit\b)/gi, (_, f) => `${toC(f)}°C`)
+    .replace(/\b(\d{3})\s*(?:°|º)(?!\s*C)/g, (_, f) => `${toC(f)}°C`);
+}

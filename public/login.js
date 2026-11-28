@@ -1,3 +1,5 @@
+// Whoever logs in next shouldn't see the last person's offline copy.
+if ('caches' in window) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
 const form = document.getElementById('loginForm');
 const err = document.getElementById('err');
 const go = document.getElementById('go');

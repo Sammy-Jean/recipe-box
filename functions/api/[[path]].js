@@ -27,6 +27,39 @@ function needUser(ctx) {
 const weekRe = /^\d{4}-\d{2}-\d{2}$/;
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const MINE_MAX = 3000;
+const MENUS_MAX = 50;
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+const cleanSlugs = (list) => [...new Set((Array.isArray(list) ? list : []).filter(validSlug))].slice(0, MINE_MAX);
+// A collection or menu name: plain text, 1 to 40 characters.
+const cleanName = (v) => String(v || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+function cleanMine(data) {
+  const seen = new Set();
+  const collections = (Array.isArray(data && data.collections) ? data.collections : [])
+    .map((c) => ({ name: cleanName(c && c.name), slugs: cleanSlugs(c && c.slugs) }))
+    .filter((c) => c.name && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()))
+    .slice(0, 60)
+    .sort(byName);
+  return { slugs: cleanSlugs(data && data.slugs), collections };
+}
+function cleanMade(data) {
+  const log = {};
+  const src = data && typeof data.log === 'object' && data.log ? data.log : {};
+  for (const [slug, list] of Object.entries(src)) {
+    if (!validSlug(slug) || !Array.isArray(list)) continue;
+    const clean = list.filter((e) => e && typeof e.u === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(e.d)))
+      .map((e) => ({ u: e.u.slice(0, 40), n: String(e.n || e.u).slice(0, 60), d: e.d }));
+    if (clean.length) log[slug] = clean;
+  }
+  return { log };
+}
+function cleanMenus(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : [])
+    .map((m) => ({ name: cleanName(m && m.name), days: cleanPlan({ days: m && m.days }, '').days }))
+    .filter((m) => m.name && !seen.has(m.name.toLowerCase()) && seen.add(m.name.toLowerCase()))
+    .slice(0, MENUS_MAX)
+    .sort(byName);
+}
 
 function cleanPlan(input, week) {
   const days = {};
@@ -224,26 +257,127 @@ async function handle(ctx) {
     }
   }
 
-  // ---------- my recipes (each person's own saved list) ----------
+  // ---------- my favorites (each person's own list, with their own collections) ----------
   if (route === 'mine') {
     const path = `mine/${user.username}.json`;
-    const clean = (list) => [...new Set((Array.isArray(list) ? list : []).filter(validSlug))].slice(0, MINE_MAX);
     if (method === 'GET') {
       const cur = await store.getLatest(path);
-      return json({ slugs: clean(cur && cur.data && cur.data.slugs) });
+      return json(cleanMine(cur && cur.data));
     }
-    // Add or take out recipes, on top of the latest saved list.
+    // Every change is made on top of the latest saved list, so nothing gets lost.
     if (method === 'POST') {
       const input = await body(request);
-      const add = clean(input.add);
-      const remove = new Set(clean(input.remove));
-      if (!add.length && !remove.size) throw httpError(400, 'Nothing to change.');
-      const slugs = await store.transaction([path], (cur) => {
-        const old = clean(cur[path] && cur[path].slugs).filter((s) => !remove.has(s) && !add.includes(s));
-        const next = [...add, ...old].slice(0, MINE_MAX);
-        return { writes: { [path]: { slugs: next } }, value: next };
-      }, `My recipes (${user.username})`);
-      return json({ slugs });
+      const add = cleanSlugs(input.add);
+      const remove = new Set(cleanSlugs(input.remove));
+      const collect = input.collect && validSlug(input.collect.slug)
+        ? { slug: input.collect.slug, names: [...new Set((Array.isArray(input.collect.names) ? input.collect.names : []).map(cleanName).filter(Boolean))].slice(0, 20) }
+        : null;
+      const rename = input.rename ? { from: cleanName(input.rename.from), to: cleanName(input.rename.to) } : null;
+      const drop = cleanName(input.drop);
+      if (!add.length && !remove.size && !collect && !(rename && rename.from && rename.to) && !drop) throw httpError(400, 'Nothing to change.');
+      const value = await store.transaction([path], (cur) => {
+        const m = cleanMine(cur[path]);
+        const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+        if (remove.size) {
+          m.slugs = m.slugs.filter((x) => !remove.has(x));
+          m.collections.forEach((c) => { c.slugs = c.slugs.filter((x) => !remove.has(x)); });
+        }
+        if (add.length) m.slugs = [...add, ...m.slugs.filter((x) => !add.includes(x))];
+        if (collect) {
+          // Putting a recipe in a collection also makes it a favorite.
+          if (!m.slugs.includes(collect.slug)) m.slugs.unshift(collect.slug);
+          for (const name of collect.names) if (!m.collections.some((c) => same(c.name, name))) m.collections.push({ name, slugs: [] });
+          m.collections.forEach((c) => {
+            const want = collect.names.some((n) => same(n, c.name));
+            c.slugs = c.slugs.filter((x) => x !== collect.slug);
+            if (want) c.slugs.unshift(collect.slug);
+          });
+        }
+        if (rename && rename.from && rename.to) {
+          const from = m.collections.find((c) => same(c.name, rename.from));
+          const into = m.collections.find((c) => same(c.name, rename.to) && c !== from);
+          if (from && into) { into.slugs = [...new Set([...into.slugs, ...from.slugs])]; m.collections = m.collections.filter((c) => c !== from); }
+          else if (from) from.name = rename.to;
+        }
+        if (drop) m.collections = m.collections.filter((c) => !same(c.name, drop));
+        const next = cleanMine(m);
+        return { writes: { [path]: next }, value: next };
+      }, `Favorites (${user.username})`);
+      return json(value);
+    }
+  }
+
+  // ---------- "Made it": one shared list for the whole family ----------
+  if (route.startsWith('made/')) {
+    const slug = route.slice(5);
+    if (!validSlug(slug)) throw httpError(400, 'Unknown recipe.');
+    if (method === 'GET') {
+      const cur = await store.getLatest('made.json');
+      return json({ entries: cleanMade(cur && cur.data).log[slug] || [] });
+    }
+    if (method === 'POST') {
+      const { date, on } = await body(request);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) throw httpError(400, 'Bad date.');
+      const entries = await store.transaction(['made.json'], (cur) => {
+        const data = cleanMade(cur['made.json']);
+        const list = (data.log[slug] || []).filter((e) => !(e.u === user.username && e.d === date));
+        if (on) list.push({ u: user.username, n: String(user.name || user.username).slice(0, 60), d: date });
+        list.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+        if (list.length) data.log[slug] = list.slice(-200);
+        else delete data.log[slug];
+        return { writes: { 'made.json': data }, value: data.log[slug] || [] };
+      }, `${on ? 'Made' : 'Not made'}: ${slug} (${user.username})`);
+      return json({ entries });
+    }
+  }
+
+  // ---------- family favorites and "made it" counts, for the home page ----------
+  if (route === 'family' && method === 'GET') {
+    const files = (await store.list('mine')).filter((n) => /^[a-z0-9._-]+\.json$/i.test(n)).slice(0, 40);
+    const [texts, madeText] = await Promise.all([
+      Promise.all(files.map((n) => store.getText(`mine/${n}`))),
+      store.getText('made.json'),
+    ]);
+    const favorites = {};
+    for (const t of texts) {
+      let data = null;
+      try { data = JSON.parse(t); } catch { continue; }
+      for (const s of cleanMine(data).slugs) favorites[s] = (favorites[s] || 0) + 1;
+    }
+    let madeData = null;
+    try { madeData = JSON.parse(madeText); } catch { /* nothing made yet */ }
+    const made = {};
+    for (const [s, list] of Object.entries(cleanMade(madeData).log)) made[s] = { n: list.length, last: list[list.length - 1].d };
+    return json({ favorites, made });
+  }
+
+  // ---------- saved menus (each person's own) ----------
+  if (route === 'menus') {
+    const path = `menus/${user.username}.json`;
+    if (method === 'GET') {
+      const cur = await store.getLatest(path);
+      return json({ menus: cleanMenus(cur && cur.data && cur.data.menus) });
+    }
+    if (method === 'POST') {
+      const input = await body(request);
+      const drop = cleanName(input.drop);
+      const save = input.save ? { name: cleanName(input.save.name), days: cleanPlan({ days: input.save.days }, '').days } : null;
+      if (save && !save.name) throw httpError(400, 'Give the menu a name.');
+      if (save && !DAYS.some((d) => save.days[d].length)) throw httpError(400, 'That menu has no meals.');
+      if (!save && !drop) throw httpError(400, 'Nothing to change.');
+      const menus = await store.transaction([path], (cur) => {
+        let list = cleanMenus(cur[path] && cur[path].menus);
+        const same = (m, name) => m.name.toLowerCase() === name.toLowerCase();
+        if (drop) list = list.filter((m) => !same(m, drop));
+        if (save) {
+          list = list.filter((m) => !same(m, save.name));
+          if (list.length >= MENUS_MAX) throw httpError(400, `You can keep up to ${MENUS_MAX} menus. Delete one first.`);
+          list.push(save);
+        }
+        const next = cleanMenus(list);
+        return { writes: { [path]: { menus: next } }, value: next };
+      }, `Menus (${user.username})`);
+      return json({ menus });
     }
   }
 
