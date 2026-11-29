@@ -7,7 +7,7 @@ import {
   dietLabels, DIET_LABELS, normalizeDiet, isJuiced, nutritionSummary, GROUP_KEYS, DAY_SLOTS, EASY_MINUTES, dayPools, buildDay,
   swapSlot, dayTotals, dayTips, slotPortion, metricText, metricTemps,
 } from './shared/nutrition.js';
-import { parseRecipeText } from './shared/paste.js';
+import { parseRecipeText, recipeLinksIn } from './shared/paste.js';
 
 /* ================= helpers ================= */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -440,6 +440,48 @@ async function shareText(title, text) {
   }
 }
 
+/* ---------- putting the site on the Home Screen ---------- */
+// iPhones have no install button for websites, so we show the taps. Android's Chrome
+// offers a real Install prompt, which we hold on to until someone taps our button.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+window.addEventListener('appinstalled', () => { installPrompt = null; try { localStorage.setItem('homeScreenDone', '1'); } catch { /* fine */ } });
+const onHomeScreen = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const SHARE_ICON = '<svg class="ios-share" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11H5v9h14v-9h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function homeScreenSteps() {
+  if (onHomeScreen()) return '<p>Recipe Box is already on this Home Screen. 🎉</p>';
+  if (IS_IOS) return `<ol class="hs-steps">
+      <li>Tap <strong>Share</strong> ${SHARE_ICON} in Safari. (If you don't see it, tap <strong>•••</strong> first.)</li>
+      <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+      <li>Tap <strong>Add</strong>. Recipe Box shows up with your apps.</li></ol>`;
+  if (IS_ANDROID) return installPrompt
+    ? '<p>Tap <strong>Install</strong> and Recipe Box shows up with your apps.</p><button class="btn" type="button" data-install>Install</button>'
+    : `<ol class="hs-steps"><li>In Chrome, tap the <strong>⋮</strong> menu (top right).</li><li>Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li></ol>`;
+  return '<p>On your phone, open this site and come back to this page. It shows the two or three taps to put Recipe Box on your Home Screen, next to your apps.</p>';
+}
+function bindInstall(box, onDone) {
+  $$('[data-install]', box).forEach((b) => b.addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice.catch(() => ({ outcome: 'dismissed' }));
+    installPrompt = null;
+    if (outcome === 'accepted' && onDone) onDone();
+  }));
+}
+// The one-time card on the home page: phones only, not already added, and gone for good after "Got it".
+function homeScreenCard() {
+  let done = false;
+  try { done = localStorage.getItem('homeScreenDone') === '1'; } catch { /* storage off */ }
+  if (done || onHomeScreen() || !(IS_IOS || IS_ANDROID)) return '';
+  return `<section class="hs-card" id="hsCard" aria-label="Add to your Home Screen">
+      <svg class="hs-logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1F3A2E"/><circle cx="32" cy="34" r="17" fill="none" stroke="#FF8A65" stroke-width="4"/><circle cx="32" cy="34" r="8" fill="#FF8A65"/><path d="M20 12h24" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>
+      <div class="grow"><h2>Put Recipe Box on your Home Screen</h2>${homeScreenSteps()}
+        <button class="btn secondary small" type="button" id="hsDone">Got it</button></div>
+    </section>`;
+}
+
 /* dates for meal plans (weeks start Monday, in your own time zone) */
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
@@ -497,11 +539,12 @@ const routes = [
   [/^#\/shop$/, () => { planWeek = mondayOf(); history.replaceState(null, '', '#/plan'); return viewPlan(true); }, 'plan'],
   [/^#\/day$/, () => viewDay(), 'plan'],
   [/^#\/kitchen$/, () => viewKitchen(), 'kitchen'],
-  [/^#\/people$/, () => viewPeople(), 'people'],
+  [/^#\/people$/, () => viewPeople(), 'you'],
+  [/^#\/you$/, () => viewYou(), 'you'],
 ];
 
 // Where a recipe's "Back" link goes: the page you opened it from.
-const BACK_LABELS = { '#/': 'Home', '#/recipes': 'All recipes', '#/mine': 'My favorites', '#/plan': 'Meal plan', '#/shop': 'Shopping list', '#/day': 'Build my day', '#/kitchen': 'What can I make?' };
+const BACK_LABELS = { '#/you': 'You', '#/': 'Home', '#/recipes': 'All recipes', '#/mine': 'My favorites', '#/plan': 'Meal plan', '#/shop': 'Shopping list', '#/day': 'Build my day', '#/kitchen': 'What can I make?' };
 const backLabel = (h) => BACK_LABELS[h] || (h.startsWith('#/mine/') ? decodeURIComponent(h.slice(7)) : 'Home');
 let currentHash = '';
 let recipeBack = '#/';
@@ -509,7 +552,7 @@ let recipeBack = '#/';
 async function route() {
   keepAwake(false);
   if (!/^#\/r\//.test(location.hash || '')) trail.length = 0; // left the recipes: start a fresh trail
-  document.body.classList.remove('print-shopping');
+  document.body.classList.remove('print-shopping', 'recipe-print');
   const hash = location.hash || '#/';
   const onRecipe = (h) => /^#\/(r|edit)\//.test(h);
   if (onRecipe(hash) && !onRecipe(currentHash)) recipeBack = BACK_LABELS[currentHash] || currentHash.startsWith('#/mine/') ? currentHash : '#/';
@@ -533,7 +576,7 @@ async function route() {
 }
 
 /* ================= library ================= */
-const lib = { q: '', type: 'All', cuisine: '', diet: '', by: '', sort: 'az', limit: 60 };
+const lib = { q: '', type: 'All', cuisine: '', diet: '', show: '', by: '', sort: 'az', limit: 60 };
 // A to Z, ignoring upper/lower case and accents (so "Ají" sorts with "Aji").
 const abc = (x, y) => String(x).localeCompare(String(y), undefined, { sensitivity: 'base', numeric: true });
 const TYPE_LABELS = { 'Main dish': 'Mains', Side: 'Sides', 'Sauce & dressing': 'Sauces & dressings', Soup: 'Soups', Breakfast: 'Breakfast', Baking: 'Baking', Dessert: 'Desserts', Snack: 'Snacks', Drink: 'Drinks', Basics: 'Basics' };
@@ -546,6 +589,37 @@ function matchesDiet(r, diet) {
   if (diet === 'Gluten-free') return r.gluten === 'gf';
   if (diet === 'Dairy-free') return r.dairy === 'df';
   return (r.diet || []).includes(diet);
+}
+
+// Easy: 30 minutes or less, with 10 ingredients or fewer.
+const isEasy = (r) => !!r.totalMinutes && r.totalMinutes <= EASY_MINUTES && (r.ingredientKeys || []).length <= 10;
+// Kid-friendly: a best guess. Mild recipes with no hot peppers, alcohol or strong flavors.
+// Tag a recipe "Kid-friendly" to always count it, or "Not for kids" to leave it out.
+const NOT_FOR_KIDS = /\b(jalape|serrano|habanero|scotch bonnet|ghost pepper|thai chil|bird'?s eye|chipotle|cayenne|red pepper flake|chil[ei] flake|crushed red pepper|hot sauce|sriracha|gochujang|sambal|harissa|chil[ei] oil|wasabi|horseradish|curry paste|piment|pikliz|beer|rum|vodka|tequila|bourbon|whiske?y|brandy|sake|mezcal|liqueur|anchov|sardine|liver|tripe|oyster|octopus|squid|clam|mussel|oxtail)/i;
+const SPICY_TITLE = /\b(spicy|hot|fiery|diablo|vindaloo|jerk|buffalo|nashville)\b/i;
+function isKidFriendly(r) {
+  const tags = (r.tags || []).map((t) => t.toLowerCase());
+  if (tags.includes('kid-friendly') || tags.includes('kids')) return true;
+  if (tags.includes('not for kids')) return false;
+  if (['Sauce & dressing', 'Basics'].includes(r.type)) return false;
+  const text = [r.title, ...(r.ingredientKeys || [])].join(' ');
+  if (/\bwine\b(?!\s*vinegar)/i.test(text)) return false;
+  return !NOT_FOR_KIDS.test(text) && !SPICY_TITLE.test(r.title);
+}
+const SHOW_CHOICES = [['', 'Any recipe'], ['easy', 'Easy'], ['easy-kids', 'Easy & kid-friendly'], ['kids', 'Kid-friendly']];
+const matchesShow = (r, show) => (!show.includes('easy') || isEasy(r)) && (!show.includes('kids') || isKidFriendly(r));
+// Meals for "What can I make?". Lunch leans on soups, salads, sandwiches, bowls and quick mains.
+const LUNCH_WORDS = /\b(salad|sandwich|wrap|bowl|soup|taco|quesadilla|burger|slider|pita|toast|burrito|nacho|lettuce cup|poke|noodle|fried rice|chili|stew|melt|panini|flatbread|pizza)\b/i;
+const MEAL_CHOICES = [['', 'Any meal'], ['breakfast', 'Breakfast'], ['dinner', 'Dinner'], ['lunch', 'Lunch'], ['snacks', 'Snacks']];
+function matchesMeal(r, meal) {
+  const type = r.type || 'Main dish';
+  const tags = (r.tags || []).map((t) => t.toLowerCase());
+  if (!meal) return !['Sauce & dressing', 'Basics'].includes(type);
+  if (meal === 'breakfast') return type === 'Breakfast' || tags.includes('breakfast') || tags.includes('brunch');
+  if (meal === 'dinner') return type === 'Main dish' || type === 'Soup';
+  if (meal === 'lunch') return type === 'Soup' || (type === 'Main dish' && (LUNCH_WORDS.test(r.title) || (r.totalMinutes && r.totalMinutes <= 30) || tags.includes('no cook') || tags.includes('make ahead') || tags.includes('meal prep')));
+  if (meal === 'snacks') return type === 'Snack' || type === 'Dessert';
+  return true;
 }
 
 async function viewLibrary() {
@@ -571,6 +645,8 @@ async function viewLibrary() {
           ${[['', 'Any diet'], ...DIET_CHOICES.map((d) => [d, d])].map(([v, l]) => `<option value="${esc(v)}" ${lib.diet === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         ${people.length > 1 ? `<label class="pick"><span>Added by</span><select id="by"><option value="">Everyone</option>
           ${people.map(([u, n]) => `<option value="${esc(u)}" ${lib.by === u ? 'selected' : ''}>${esc(u === me.username ? 'Me' : n)}</option>`).join('')}</select></label>` : ''}
+        <label class="pick"><span>Show</span><select id="show">
+          ${SHOW_CHOICES.map(([v, l]) => `<option value="${v}" ${lib.show === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="pick"><span>Sort</span><select id="sort">
           ${[['az', 'A to Z'], ['za', 'Z to A'], ['new', 'Newest first'], ['quick', 'Quickest first']].map(([v, l]) => `<option value="${v}" ${lib.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <p class="result-count" id="count" aria-live="polite"></p>
@@ -590,6 +666,7 @@ async function viewLibrary() {
       (lib.type === 'All' || (r.type || 'Main dish') === lib.type) &&
       (!lib.cuisine || inCuisine(r, lib.cuisine)) &&
       matchesDiet(r, lib.diet) &&
+      matchesShow(r, lib.show) &&
       (!lib.by || r.addedBy === lib.by) &&
       matchesWords(r, words));
     const by = {
@@ -620,12 +697,13 @@ async function viewLibrary() {
     if (more) more.addEventListener('click', () => { lib.limit += 60; draw(); });
   };
   const resetPage = () => { lib.limit = 60; };
-  const filtersActive = () => Boolean(lib.q.trim() || lib.diet || lib.cuisine || lib.by || lib.type !== 'All');
+  const filtersActive = () => Boolean(lib.q.trim() || lib.diet || lib.show || lib.cuisine || lib.by || lib.type !== 'All');
   // Clear all: search, cuisine, diet, person and type back to the start.
   function clearAll() {
-    Object.assign(lib, { q: '', diet: '', cuisine: '', by: '', type: 'All' });
+    Object.assign(lib, { q: '', diet: '', show: '', cuisine: '', by: '', type: 'All' });
     $('#q').value = '';
     $('#diet').value = '';
+    $('#show').value = '';
     if ($('#by')) $('#by').value = '';
     $$('[data-type]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.type === 'All'));
     $$('[data-cuisine]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.cuisine === ''));
@@ -639,6 +717,7 @@ async function viewLibrary() {
   if ($('#by')) $('#by').addEventListener('change', (e) => { lib.by = e.target.value; resetPage(); draw(); });
   $('#diet').addEventListener('change', (e) => { lib.diet = e.target.value; resetPage(); draw(); });
   $('#sort').addEventListener('change', (e) => { lib.sort = e.target.value; resetPage(); draw(); });
+  $('#show').addEventListener('change', (e) => { lib.show = e.target.value; resetPage(); draw(); });
   $$('[data-type]').forEach((b) => b.addEventListener('click', () => {
     lib.type = b.dataset.type;
     resetPage();
@@ -679,6 +758,97 @@ function searchRecipes(recipes, q) {
   const inName = (r) => (words.every((w) => r.title.toLowerCase().includes(w)) ? 1 : 0);
   return recipes.filter((r) => matchesWords(r, words)).sort((x, y) => inName(y) - inName(x) || abc(x.title, y.title));
 }
+
+/* ================= the one-page recipe PDF ================= */
+// "Save as PDF" prints this card instead of the page: big title, quick facts, what you
+// need and how to make it, shrunk to fit one page.
+const PAGE_W = 816; // 8.5 inches
+const PAGE_H = 1056; // 11 inches
+function splitAmount(shown, ing) {
+  const name = ing.name || '';
+  if (ing.qty != null && name && shown.endsWith(name) && shown.length > name.length) return [shown.slice(0, -name.length).trim(), name];
+  return ['', shown];
+}
+// "Make the ranch. In a bowl..." -> a bold "Make the ranch" and the rest.
+function stepTitle(text) {
+  const m = String(text).match(/^([A-Z][^.!?:]{2,38})[.!:]\s+(\S.*)$/);
+  if (!m || m[1].split(/\s+/).length > 6 || /,/.test(m[1])) return ['', text];
+  return [m[1], m[2]];
+}
+function printCard(r, { factor, units, nutrition, servings }) {
+  const metric = units === 'metric';
+  const steps = r.steps.map((s) => (metric ? metricTemps(s) : s));
+  // The oven temperature: from a sentence about the oven, not a "cook to 165°F inside" check.
+  const sentences = steps.join(' ').replace(/([.!?])\s+/g, '$1\n').split('\n');
+  const ovenLine = sentences.find((x) => /\b(oven|bake|baking|roast|preheat|broil)/i.test(x) && !/\b(inside|internal|thermometer|reads?|reaches)\b/i.test(x) && /\d{3}\s*°\s*[FC]/.test(x));
+  const oven = ovenLine ? ovenLine.match(/\d{3}\s*°\s*[FC]/)[0] : '';
+  const kcal = nutrition.perServing.kcal >= 5 && r.servings ? Math.round(nutrition.perServing.kcal / 10) * 10 : null;
+  const facts = [
+    r.totalMinutes && ['Total time', minutes(r.totalMinutes)],
+    servings && ['Serves', String(servings)],
+    oven && ['Oven', oven.replace(/\s+/g, '')],
+    kcal && ['Calories', `About ${kcal} a serving`],
+  ].filter(Boolean);
+  const desc = r.description || ((r.notes || '').split(/\n\s*\n/)[0].length <= 260 ? (r.notes || '').split(/\n\s*\n/)[0] : '');
+  const img = safeUrl(r.image);
+  let n = 0;
+  return `<div class="print-card" aria-hidden="true"><div class="pc-page">
+    <header class="pc-head">
+      <div class="pc-titles">
+        <div class="pc-badges">
+          ${r.gluten === 'gf' ? '<span class="pc-badge fill">Gluten-free</span>' : ''}
+          ${r.dairy === 'df' ? '<span class="pc-badge fill">Dairy-free</span>' : ''}
+          <span class="pc-badge">${esc(r.type || 'Main dish')}</span></div>
+        <h1 class="pc-title">${esc(r.title)}</h1>
+        ${desc ? `<p class="pc-desc">${esc(desc)}</p>` : ''}
+      </div>
+      ${img ? `<div class="pc-photo"><img src="${esc(img)}" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"></div>` : ''}
+    </header>
+    ${facts.length ? `<div class="pc-facts">${facts.map(([k, v]) => `<div class="pc-fact"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join('')}</div>` : ''}
+    <div class="pc-cols">
+      <section class="pc-need"><h2>You'll need</h2>
+        ${r.ingredients.map((ing) => {
+          const shown = (metric && metricText(ing.text, factor)) || scaleIngredient(ing, factor);
+          const [amt, name] = splitAmount(shown, ing);
+          return `<div class="pc-ing">${amt ? `<span class="amt">${esc(amt)}</span>` : ''}<span class="nm">${esc(name)}</span></div>`;
+        }).join('')}
+      </section>
+      <section class="pc-how"><h2>How to make it</h2>
+        ${steps.map((s) => {
+          if (/:$/.test(s) && s.length < 60) return `<h3 class="pc-sub">${esc(s.replace(/:$/, ''))}</h3>`;
+          const [title, rest] = stepTitle(s);
+          return `<div class="pc-step"><span class="n">${++n}</span><div>${title ? `<strong>${esc(title)}</strong>` : ''}<p>${esc(rest)}</p></div></div>`;
+        }).join('')}
+      </section>
+    </div>
+    <footer class="pc-foot">Recipe Box${r.site ? ` · from ${esc(r.site)}` : ''}</footer>
+  </div></div>`;
+}
+// Shrink the card until it fits on one page. Text gets a bit smaller; the page stays full width.
+function fitPrintCard() {
+  const page = $('.print-card .pc-page');
+  if (!page) return;
+  const heightAt = (scale) => {
+    page.style.zoom = '1';
+    page.style.width = PAGE_W / scale + 'px';
+    page.style.minHeight = '0px';
+    return page.scrollHeight;
+  };
+  let scale = 1;
+  if (heightAt(1) > PAGE_H) {
+    let lo = 0.55;
+    let hi = 1;
+    for (let i = 0; i < 8; i++) {
+      const mid = (lo + hi) / 2;
+      if (heightAt(mid) * mid <= PAGE_H) lo = mid; else hi = mid;
+    }
+    scale = lo;
+  }
+  page.style.width = PAGE_W / scale + 'px';
+  page.style.minHeight = PAGE_H / scale + 'px';
+  page.style.zoom = String(scale);
+}
+window.addEventListener('beforeprint', fitPrintCard);
 
 /* ================= kitchen timers ================= */
 // Times written in a step ("bake 25 minutes") become buttons that start a timer.
@@ -805,7 +975,7 @@ const SEARCH_ICON = '<svg class="search-icon" viewBox="0 0 24 24" aria-hidden="t
 // Home: a search box and a short "what do you want to do?" menu. Recipes only show
 // up once you search, so there isn't a wall of 1,900 cards to look at first.
 let homeQ = '';
-let homePick = ''; // 'fav' or 'new': which of the two family rows you looked at last
+let homePick = ''; // 'fav' or 'new': which of the two shared rows you looked at last
 async function viewHome() {
   const [recipes, favs, plan, family] = await Promise.all([
     loadIndex(),
@@ -818,7 +988,7 @@ async function viewHome() {
   const recent = recentSlugs().map((s) => bySlug.get(s)).filter(Boolean).slice(0, 8);
   const today = plan ? plan.days[todayKey()] || [] : [];
   const name = String(me.name || me.username).trim(); // the name as it was typed in on the People page
-  // Family favorites: the recipes the most people picked as a favorite, then the most made.
+  // Everyone's favorites: the recipes the most people picked as a favorite, then the most made.
   const madeN = (s) => (family.made[s] ? family.made[s].n : 0);
   const famList = Object.entries(family.favorites)
     .filter(([s]) => bySlug.has(s))
@@ -847,8 +1017,15 @@ async function viewHome() {
         <input id="hq" type="search" placeholder="Search ${recipes.length.toLocaleString()} recipes" aria-label="Search recipes" value="${esc(homeQ)}" autocomplete="off" enterkeyhint="search">
         <button type="button" class="clear-q" id="hClear" aria-label="Clear search" ${homeQ ? '' : 'hidden'}>×</button>
       </div>
+      ${homeScreenCard()}
       <div id="homeBody"></div>
     </div>`;
+  const hs = $('#hsCard');
+  if (hs) {
+    const hideCard = () => { try { localStorage.setItem('homeScreenDone', '1'); } catch { /* fine */ } hs.remove(); };
+    $('#hsDone').addEventListener('click', hideCard);
+    bindInstall(hs, hideCard);
+  }
 
   const familyRow = () => {
     if (!famList.length && !newList.length) return '';
@@ -856,10 +1033,10 @@ async function viewHome() {
     const items = showFav
       ? famList.map(([r, n]) => miniCard(r, `${HEART}${n}`))
       : newList.slice(0, 8).map((r) => miniCard(r, r.addedBy === me.username ? 'You added' : esc(String(r.addedByName || r.addedBy || 'New').split(' ')[0])));
-    return `<section class="home-sec" aria-label="From the family">
+    return `<section class="home-sec" aria-label="From everyone">
       <div class="sec-head">
         <div class="seg" role="group" aria-label="Show">
-          ${famList.length ? `<button type="button" data-pick="fav" aria-pressed="${showFav}">Family favorites</button>` : ''}
+          ${famList.length ? `<button type="button" data-pick="fav" aria-pressed="${showFav}">Everyone's favorites</button>` : ''}
           ${newList.length ? `<button type="button" data-pick="new" aria-pressed="${!showFav}">New this week</button>` : ''}
         </div>
         ${!showFav && newList.length > 8 ? '<a href="#/recipes" id="seeNew">See all</a>' : ''}
@@ -904,9 +1081,9 @@ async function viewHome() {
     fixBrokenImages(box);
     const toBrowse = $('#toBrowse');
     // Carry the search over to the full recipe list, with the other filters cleared.
-    if (toBrowse) toBrowse.addEventListener('click', () => Object.assign(lib, { q: homeQ.trim(), type: 'All', cuisine: '', diet: '', by: '', limit: 60 }));
+    if (toBrowse) toBrowse.addEventListener('click', () => Object.assign(lib, { q: homeQ.trim(), type: 'All', cuisine: '', diet: '', show: '', by: '', limit: 60 }));
     const seeNew = $('#seeNew');
-    if (seeNew) seeNew.addEventListener('click', () => Object.assign(lib, { q: '', type: 'All', cuisine: '', diet: '', by: '', sort: 'new', limit: 60 }));
+    if (seeNew) seeNew.addEventListener('click', () => Object.assign(lib, { q: '', type: 'All', cuisine: '', diet: '', show: '', by: '', sort: 'new', limit: 60 }));
     $$('[data-pick]', box).forEach((b) => b.addEventListener('click', () => { homePick = b.dataset.pick; draw(); }));
   };
   draw();
@@ -1215,7 +1392,12 @@ async function viewRecipe(slug) {
         if (cur) cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
       });
     }
-    $('#print').addEventListener('click', () => window.print());
+    $('#print').addEventListener('click', () => { fitPrintCard(); window.print(); });
+    // The one-page PDF version, ready for "Save as PDF".
+    view.insertAdjacentHTML('beforeend', printCard(r, { factor, units, nutrition, servings }));
+    document.body.classList.add('recipe-print');
+    fitPrintCard();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitPrintCard);
     drawStatus();
     $('#favBtn').addEventListener('click', async () => {
       const btn = $('#favBtn');
@@ -1476,7 +1658,8 @@ async function viewAdd(tab) {
 
   if (tab === 'link') {
     body.innerHTML = `<form id="linkForm" class="row" novalidate>
-        <div class="field"><label for="url">Recipe link</label><input id="url" type="url" inputmode="url" placeholder="https://www.example.com/best-tacos" required></div>
+        <div class="field"><label for="url">Recipe link</label><input id="url" type="url" inputmode="url" placeholder="https://www.example.com/best-tacos" required>
+          <span class="help">A recipe website, or a TikTok, Instagram or Facebook post. For a post, Recipe Box follows the recipe link in the caption if there is one, or sorts out the caption itself.</span></div>
         <button class="btn" type="submit" id="go">Get recipe</button></form>
       <p class="error hidden" id="linkErr" role="alert" style="margin-top:12px"></p>
       <div id="editorWrap" style="margin-top:22px"></div>`;
@@ -1492,8 +1675,12 @@ async function viewAdd(tab) {
       try {
         const { recipe } = await api('POST', 'scrape', { url });
         const dupe = await findBySource(recipe.source);
+        const how = recipe.fromCaption
+          ? `Sorted from the ${esc(recipe.via)} caption. Check that each ingredient and step landed in the right box, add a title if it's missing, then save.`
+          : recipe.via ? `The ${esc(recipe.via)} post linked to the full recipe on ${esc(recipe.site)}, so it came from there. Check it over, then save.`
+          : 'Check it over, fix anything that looks off, then save.';
         $('#editorWrap').innerHTML = `${dupe ? `<div class="hint warn" style="margin-bottom:16px">You already saved this one: <a href="#/r/${esc(dupe.slug)}">${esc(dupe.title)}</a>.</div>` : ''}
-          <div class="hint" style="margin-bottom:16px">Check it over, fix anything that looks off, then save.</div>${editorHTML(recipe)}`;
+          <div class="hint" style="margin-bottom:16px">${how}</div>${editorHTML(recipe)}`;
         bindEditor({ description: recipe.description, yieldText: recipe.yieldText, site: recipe.site }, saveOne);
       } catch (ex) {
         err.innerHTML = `${esc(ex.message)} <a href="#/add/type">Type it in</a>`;
@@ -1516,7 +1703,7 @@ async function viewAdd(tab) {
     body.innerHTML = `<form id="pasteForm" class="stack" novalidate>
         <div class="field"><label for="pasteText">Recipe text</label>
           <textarea id="pasteText" rows="12" placeholder="Copy the caption from Instagram, TikTok or Facebook, or a recipe someone texted or emailed you, and paste it here."></textarea>
-          <span class="help">On Instagram or TikTok, open the post, press and hold the caption (or tap "more" first), choose Copy, then paste here.</span></div>
+          <span class="help">On Instagram or TikTok, open the post, press and hold the caption (or tap "more" first), choose Copy, then paste here. For TikTok you can also paste the video's link under <a href="#/add/link">From a link</a>.</span></div>
         <div class="field"><label for="pasteSrc">Link to the post (optional)</label>
           <input id="pasteSrc" type="url" inputmode="url" placeholder="https://www.instagram.com/p/…">
           <span class="help">So you can find the video again. Use Share → Copy link on the post.</span></div>
@@ -1537,9 +1724,31 @@ async function viewAdd(tab) {
       const source = $('#pasteSrc').value.trim();
       let site = '';
       try { site = source ? new URL(source).hostname.replace(/^www\./, '') : ''; } catch { /* not a link */ }
-      $('#editorWrap').innerHTML = `<div class="hint" style="margin-bottom:16px">Here's my best guess. Check that each ingredient and step landed in the right box, add a title if it's missing, then save.</div>
+      // A link to the recipe on a website? That page has the full recipe and a photo.
+      const link = recipeLinksIn($('#pasteText').value)[0];
+      let linkHost = '';
+      try { linkHost = link ? new URL(link).hostname.replace(/^www\./, '') : ''; } catch { /* not a link */ }
+      $('#editorWrap').innerHTML = `${link ? `<div class="hint" style="margin-bottom:12px">This text links to <strong>${esc(linkHost)}</strong>, which may have the full recipe and a photo.
+          <div class="row" style="margin-top:10px"><button class="btn small" type="button" id="useLink">Get it from ${esc(linkHost)}</button></div></div>` : ''}
+        <div class="hint" style="margin-bottom:16px">Here's my best guess. Check that each ingredient and step landed in the right box, add a title if it's missing, then save.</div>
         ${editorHTML({ ...parsed, source })}`;
       bindEditor({ site }, saveOne);
+      const useLink = $('#useLink');
+      if (useLink) useLink.addEventListener('click', async () => {
+        useLink.disabled = true;
+        useLink.textContent = 'Reading the page…';
+        try {
+          const { recipe } = await api('POST', 'scrape', { url: link });
+          const dupe = await findBySource(recipe.source);
+          $('#editorWrap').innerHTML = `${dupe ? `<div class="hint warn" style="margin-bottom:16px">You already saved this one: <a href="#/r/${esc(dupe.slug)}">${esc(dupe.title)}</a>.</div>` : ''}
+            <div class="hint" style="margin-bottom:16px">Got the full recipe from ${esc(recipe.site || linkHost)}. Check it over, then save.</div>${editorHTML({ ...recipe, notes: [recipe.notes, source ? 'Post: ' + source : ''].filter(Boolean).join('\n') })}`;
+          bindEditor({ description: recipe.description, yieldText: recipe.yieldText, site: recipe.site }, saveOne);
+        } catch (ex) {
+          useLink.disabled = false;
+          useLink.textContent = `Get it from ${linkHost}`;
+          toast(`${ex.message} The text version below still works.`);
+        }
+      });
       $('#editorWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
       if (!parsed.title) $('#eTitle').focus({ preventScroll: true });
     });
@@ -2193,12 +2402,12 @@ async function viewDay() {
 /* ================= what can I make ================= */
 const QUICK_ITEMS = ['eggs', 'butter', 'milk', 'cheese', 'chicken', 'ground beef', 'rice', 'potatoes', 'onion', 'garlic', 'tomatoes', 'black beans', 'corn tortillas', 'lemon', 'GF pasta', 'GF flour', 'olive oil', 'sugar'];
 
+const kitchenFilters = { meal: '', show: '', diet: '' };
 async function viewKitchen() {
   const [{ items: saved }, recipes] = await Promise.all([api('GET', 'pantry'), loadIndex()]);
   const items = [...saved];
   let onlyReady = false;
-  let mealsOnly = true;
-  const MEAL_TYPES = ['Main dish', 'Soup', 'Breakfast'];
+  const kf = kitchenFilters; // remembered while the site is open
   const save = debounce(async () => { try { await api('PUT', 'pantry', { items }); } catch (e) { toast(e.message); } }, 700);
 
   view.innerHTML = `
@@ -2213,9 +2422,13 @@ async function viewKitchen() {
         <p class="help muted">Salt, pepper and water are always assumed.</p>
       </section>
       <section class="steps-panel">
-        <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="font-size:26px;color:var(--green)">You could make</h2>
-          <span class="chips" style="margin:0"><button type="button" class="chip" id="mealsOnly" aria-pressed="true">Meals only</button>
-          <button type="button" class="chip" id="onlyReady" aria-pressed="false">Only what I can make now</button></span></div>
+        <h2 style="font-size:26px;color:var(--green);margin-bottom:10px">You could make</h2>
+        <div class="filter-row kitchen-filters">
+          <label class="pick"><span>Meal</span><select id="kMeal">${MEAL_CHOICES.map(([v, l]) => `<option value="${v}" ${kf.meal === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="pick"><span>Show</span><select id="kShow">${SHOW_CHOICES.map(([v, l]) => `<option value="${v}" ${kf.show === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="pick"><span>Diet</span><select id="kDiet">${[['', 'Any diet'], ...DIET_CHOICES.map((d) => [d, d])].map(([v, l]) => `<option value="${esc(v)}" ${kf.diet === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        </div>
+        <div class="chips" style="margin:0 0 12px"><button type="button" class="chip" id="onlyReady" aria-pressed="false">Only what I can make now</button></div>
         <div class="match-list" id="matches"></div>
       </section>
     </div>`;
@@ -2226,12 +2439,12 @@ async function viewKitchen() {
     $('#quick').innerHTML = [...QUICK_ITEMS].sort(abc).filter((q) => !items.some((i) => i.toLowerCase() === q.toLowerCase())).map((q) => `<button type="button" class="chip" data-quick="${esc(q)}">+ ${esc(q)}</button>`).join('');
     $$('[data-del]').forEach((b) => b.addEventListener('click', () => { items.splice(Number(b.dataset.del), 1); save(); draw(); }));
     $$('[data-quick]').forEach((b) => b.addEventListener('click', () => { items.push(b.dataset.quick); save(); draw(); }));
-    const pool = mealsOnly ? recipes.filter((r) => MEAL_TYPES.includes(r.type || 'Main dish')) : recipes;
+    const pool = recipes.filter((r) => matchesMeal(r, kf.meal) && matchesShow(r, kf.show) && matchesDiet(r, kf.diet));
     let list = items.length ? matchRecipes(pool, items) : [];
     if (onlyReady) list = list.filter((r) => r.missing.length === 0);
     $('#matches').innerHTML = !items.length
       ? '<div class="empty">Add a few things you have and matching recipes show up here.</div>'
-      : !list.length ? `<div class="empty">${onlyReady ? 'Nothing you can make with only these yet. Turn off the filter to see close matches.' : 'No recipes use these yet.'}</div>`
+      : !list.length ? `<div class="empty">${onlyReady ? 'Nothing you can make with only these yet. Turn off "Only what I can make now" to see close matches.' : kf.meal || kf.show || kf.diet ? 'Nothing matches with these filters. Try "Any meal" or "Any recipe".' : 'No recipes use these yet.'}</div>`
         : list.slice(0, 60).map((r) => `<div class="match">
             <div class="score">${r.have}/${r.total}</div>
             <div class="grow"><h3><a href="#/r/${esc(r.slug)}">${esc(r.title)}</a></h3>
@@ -2254,7 +2467,9 @@ async function viewKitchen() {
     draw();
   });
   $('#onlyReady').addEventListener('click', (e) => { onlyReady = !onlyReady; e.currentTarget.setAttribute('aria-pressed', onlyReady); draw(); });
-  $('#mealsOnly').addEventListener('click', (e) => { mealsOnly = !mealsOnly; e.currentTarget.setAttribute('aria-pressed', mealsOnly); draw(); });
+  $('#kMeal').addEventListener('change', (e) => { kf.meal = e.target.value; draw(); });
+  $('#kShow').addEventListener('change', (e) => { kf.show = e.target.value; draw(); });
+  $('#kDiet').addEventListener('change', (e) => { kf.diet = e.target.value; draw(); });
   draw();
 }
 
@@ -2262,7 +2477,7 @@ async function viewKitchen() {
 // Anyone can add a person. Only the owner sees the whole list and can change or remove people.
 const ROLE_TEXT = { owner: 'Everything (owner)', contributor: 'Add and edit own recipes', viewer: 'View and cook only' };
 function addPersonForm(isOwner) {
-  return `<section class="panel" ${isOwner ? 'style="margin-top:22px"' : ''}><h2>Add someone</h2>
+  return `<section class="panel" ${isOwner ? 'style="margin-top:22px"' : ''}><h2>Or set up their login yourself</h2>
       <form id="addUser" class="stack" novalidate>
         <div class="row">
           <div class="field"><label for="uName">Name</label><input id="uName" placeholder="Sam"></div>
@@ -2272,7 +2487,7 @@ function addPersonForm(isOwner) {
           <div class="field"><label for="uRole">They can</label><select id="uRole"><option value="contributor">${ROLE_TEXT.contributor}</option><option value="viewer">${ROLE_TEXT.viewer}</option></select></div>
           <div class="field"><label for="uPw">Password</label><input id="uPw" type="text" autocomplete="new-password" placeholder="At least 8 characters"></div>
         </div>
-        <p class="help muted">Send them the site address, their username and this password. They can't change it themselves yet, so pick something they'll remember.${isOwner ? '' : ' If they ever need a new password or should be removed, ask the owner.'}</p>
+        <p class="help muted">Send them the site address, their username and this password. They can change the password later under <strong>You</strong>.${isOwner ? '' : ' If they ever need a new password or should be removed, ask the owner.'}</p>
         <p class="error hidden" id="uErr" role="alert"></p>
         <div><button class="btn" type="submit">Add person</button></div>
       </form></section>`;
@@ -2299,15 +2514,22 @@ async function viewPeople() {
           <button class="btn secondary small" type="button" data-pw="${esc(u.username)}">New password</button>
           <button class="btn danger small" type="button" data-rm="${esc(u.username)}">Remove</button></div>`}</td></tr>`).join('')}</tbody></table></div>
 
+    <section class="panel" style="margin-top:22px"><h2>Invite someone</h2>
+      <p>Send a link. They pick their own username and password.</p>
+      <div style="margin-top:12px"><button class="btn" type="button" id="invite">Invite someone</button></div></section>
+
     ${addPersonForm(true)}
 
     <section class="panel" style="margin-top:22px"><h2>Fix the recipe list</h2>
       <p>If you edited or deleted recipe files directly on GitHub, this rebuilds the list from the files.</p>
       <div style="margin-top:12px"><button class="btn secondary" type="button" id="rebuild">Rebuild recipe list</button></div></section></div>`
     : `<div class="narrow-page" style="max-width:720px">
-    <div class="page-head"><div><h1>Add people</h1><p>Give a friend or family member their own login to the recipes.</p></div></div>
+    <a class="back" href="#/you">← You</a>
+    <div class="page-head"><div><h1>Add people</h1><p>The easiest way is an invite link: they pick their own username and password.</p></div></div>
+    <div class="row" style="margin-bottom:22px"><button class="btn" type="button" id="invite">Invite someone</button></div>
     ${addPersonForm(false)}</div>`;
 
+  $('#invite').addEventListener('click', inviteModal);
   $$('[data-role]').forEach((s) => s.addEventListener('change', async () => {
     try { await api('PUT', 'users/' + s.dataset.role, { role: s.value }); toast('Updated.'); } catch (e) { toast(e.message); }
   }));
@@ -2345,6 +2567,127 @@ async function viewPeople() {
   });
 }
 
+/* ================= you (your account) ================= */
+async function viewYou() {
+  const isOwner = me.role === 'owner';
+  const invites = await api('GET', 'invites').then((x) => x.invites).catch(() => []);
+  let units = readMine('units') === 'metric' ? 'metric' : 'us';
+  const calories = loadCalories();
+  view.innerHTML = `<div class="narrow-page you-page">
+    <div class="page-head"><div><h1>${esc(me.name || me.username)}</h1><p>Username <strong>${esc(me.username)}</strong> · ${esc(ROLE_TEXT[me.role] || me.role)}</p></div></div>
+
+    <section class="panel"><h2>Home Screen</h2><div id="hsBox">${homeScreenSteps()}</div></section>
+
+    <section class="panel"><h2>Your settings</h2>
+      <p class="muted">Saved on this device.</p>
+      <div class="setting"><span class="label">Measurements</span>
+        <div class="unit-switch" role="group" aria-label="Measurements">
+          <button type="button" data-units="us" aria-pressed="${units === 'us'}">Cups</button>
+          <button type="button" data-units="metric" aria-pressed="${units === 'metric'}">Grams</button></div></div>
+      <div class="setting"><label class="label" for="yCal">Daily calories</label>
+        <select id="yCal">${CALORIE_LEVELS.filter((c) => c >= 1200).map((c) => `<option value="${c}" ${c === calories ? 'selected' : ''}>${c.toLocaleString()}${c === 2000 ? ' (most adults)' : ''}</option>`).join('')}</select></div>
+      <div class="setting"><span class="label">Swaps to show</span>
+        <label class="check-row"><input type="checkbox" id="ySwapDf" ${swapPrefs.df ? 'checked' : ''}> Dairy-free swaps</label>
+        <label class="check-row"><input type="checkbox" id="ySwapGf" ${swapPrefs.gf ? 'checked' : ''}> Gluten-free swaps</label></div>
+    </section>
+
+    <section class="panel"><h2>Password</h2>
+      ${isOwner ? '<p>Your password is the <strong>OWNER_PASSWORD</strong> setting in Cloudflare. Change it there, then redeploy.</p>'
+        : `<form id="pwForm" class="stack" novalidate>
+          <div class="field"><label for="pwOld">Current password</label><input id="pwOld" type="password" autocomplete="current-password"></div>
+          <div class="field"><label for="pwNew">New password</label><input id="pwNew" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div>
+          <div class="field"><label for="pwNew2">New password again</label><input id="pwNew2" type="password" autocomplete="new-password"></div>
+          <p class="error hidden" id="pwErr" role="alert"></p>
+          <div><button class="btn" type="submit">Change password</button></div>
+          <p class="fine">You stay logged in here. Other phones and computers will ask for the new password.</p>
+        </form>`}
+    </section>
+
+    <section class="panel"><h2>People</h2>
+      <p>Invite friends. They get a link, pick their own username and password, and they're in.</p>
+      <div class="row"><button class="btn" type="button" id="invite">Invite someone</button>
+        <a class="btn secondary" href="#/people">${isOwner ? 'See everyone' : 'Set up a login for someone'}</a></div>
+      ${invites.length ? `<h3 class="modal-sub" style="margin-top:16px">Waiting to join</h3>
+        <ul class="invite-list">${invites.map((i) => `<li><span class="grow"><strong>${esc(i.name)}</strong> <span class="muted">· ${esc(ROLE_TEXT[i.role])}${isOwner && i.by !== me.username ? ` · invited by ${esc(i.byName)}` : ''} · link works until ${esc(niceDate(i.expires.slice(0, 10)))}</span></span>
+          <button class="btn ghost small" type="button" data-cancel="${esc(i.id)}">Cancel</button></li>`).join('')}</ul>` : ''}
+    </section>
+
+    <div class="row" style="margin-top:18px"><button class="btn secondary" type="button" id="logout2">Log out</button></div>
+  </div>`;
+
+  bindInstall($('#hsBox'), () => { $('#hsBox').innerHTML = '<p>Added. 🎉</p>'; });
+  $$('[data-units]').forEach((b) => b.addEventListener('click', () => {
+    units = b.dataset.units;
+    writeMine('units', units);
+    $$('[data-units]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.units === units));
+    toast(units === 'metric' ? 'Recipes will show grams.' : 'Recipes will show cups.');
+  }));
+  $('#yCal').addEventListener('change', (e) => { saveCalories(Number(e.target.value)); toast('Saved.'); });
+  const saveSwaps = () => { swapPrefs.gf = $('#ySwapGf').checked; swapPrefs.df = $('#ySwapDf').checked; writeMine('swapPrefs', JSON.stringify(swapPrefs)); toast('Saved.'); };
+  $('#ySwapGf').addEventListener('change', saveSwaps);
+  $('#ySwapDf').addEventListener('change', saveSwaps);
+  const pw = $('#pwForm');
+  if (pw) pw.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = $('#pwErr');
+    err.classList.add('hidden');
+    const show = (m) => { err.textContent = m; err.classList.remove('hidden'); };
+    if ($('#pwNew').value.length < 8) return show('Your new password needs at least 8 characters.');
+    if ($('#pwNew').value !== $('#pwNew2').value) return show("The two new passwords don't match.");
+    try {
+      await api('POST', 'me/password', { current: $('#pwOld').value, password: $('#pwNew').value });
+      pw.reset();
+      toast('Password changed.');
+    } catch (ex) { show(ex.message); }
+  });
+  $('#invite').addEventListener('click', inviteModal);
+  $$('[data-cancel]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api('DELETE', 'invites/' + b.dataset.cancel, {}); toast('Invite cancelled.'); viewYou(); } catch (e) { toast(e.message); }
+  }));
+  $('#logout2').addEventListener('click', () => $('#logout').click());
+}
+
+// Make an invite link and send it.
+function inviteModal() {
+  openModal({
+    title: 'Invite someone',
+    body: `<form id="invForm" class="stack" novalidate>
+        <div class="field"><label for="invName">Their name</label><input id="invName" placeholder="Aunt Marie" maxlength="60"></div>
+        <div class="field"><label for="invRole">They can</label><select id="invRole"><option value="contributor">${ROLE_TEXT.contributor}</option><option value="viewer">${ROLE_TEXT.viewer}</option></select></div>
+        <p class="fine">The link works once, for 14 days. They pick their own username and password.</p>
+      </form><div id="invOut"></div>`,
+    actions: [
+      {
+        label: 'Make the link',
+        onClick: async (close) => {
+          const name = $('#invName').value.trim();
+          if (!name) { $('#invName').focus(); throw new Error('Add their name first.'); }
+          const { path } = await api('POST', 'invites', { name, role: $('#invRole').value });
+          const link = location.origin + path;
+          const text = `Hi ${name}! Here's your invite to our Recipe Box: ${link} Tap it to pick your username and password.`;
+          $('#invForm').hidden = true;
+          $('#mActions').hidden = true;
+          $('#invOut').innerHTML = `<p>Send this link to <strong>${esc(name)}</strong>:</p>
+            <a class="link-box" href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a>
+            <div class="row" style="margin-top:12px">
+              ${IS_PHONE ? '<button class="btn" type="button" id="invText">Text it</button>' : '<a class="btn" id="invEmail">Email it</a>'}
+              <button class="btn secondary" type="button" id="invCopy">Copy link</button>
+              <button class="btn ghost" type="button" data-close>Done</button></div>`;
+          const t = $('#invText');
+          if (t) t.addEventListener('click', () => shareText('Recipe Box invite', text));
+          const em = $('#invEmail');
+          if (em) em.href = `mailto:?subject=${encodeURIComponent('Your invite to our Recipe Box')}&body=${encodeURIComponent(text)}`;
+          $('#invCopy').addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(link); toast('Copied.'); } catch { toast('Select the link and copy it.'); }
+          });
+          $('[data-close]', $('#invOut')).addEventListener('click', () => { close(); if (currentHash === '#/you') viewYou(); });
+        },
+      },
+      { label: 'Cancel', kind: 'secondary' },
+    ],
+  });
+}
+
 /* ================= start ================= */
 // The device's offline copy belongs to whoever is logged in, so it goes when they log out.
 async function clearOfflineCopies() {
@@ -2360,7 +2703,6 @@ async function start() {
   }
   $('#whoName').textContent = me.name;
   $('#navAdd').classList.toggle('hidden', !canAdd());
-  $('#navPeople').classList.remove('hidden');
   $('#logout').addEventListener('click', async () => {
     try { await api('POST', 'logout', {}); } catch { /* offline: still clear this device */ }
     await clearOfflineCopies();

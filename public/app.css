@@ -315,7 +315,7 @@ td select { border: 1.5px solid #8FA397; border-radius: 10px; padding: 6px 10px;
 .link-box { display: block; color: var(--ink); text-decoration: none; }
 @media print {
   /* A printed recipe (or saved PDF) is just what you cook from: photo, name, ingredients, steps. */
-  @page { margin: 14mm; }
+  /* page margins are set further down */
   body { background: #fff; font-size: 11pt; line-height: 1.4; color: #111; }
   .topbar, .nav, .no-print, .actions, .back, .cook-bar, .scaler, .toast, .scrim, .filters, .finder, .tabs, .week-nav,
   .badges, .hero-meta, .lede, .hint, .make-first, .swap, .notes-box, .goes-with, .nutri-panel, .share-foot { display: none !important; }
@@ -571,3 +571,78 @@ main#view:focus { outline: none; }
 /* "You're offline" strip */
 .offline-bar { background: #FFF4D6; color: var(--ink); border-bottom: 1px solid #E8CF8A; padding: 10px 20px; font-size: 14px; font-weight: 600; text-align: center; }
 .offline-bar[hidden] { display: none; }
+
+/* ---------- The one-page recipe PDF ---------- */
+/* Laid out off screen at letter size so it can be measured and shrunk to one page. */
+.print-card { position: absolute; left: -20000px; top: 0; visibility: hidden; pointer-events: none; }
+.pc-page {
+  width: 816px; box-sizing: border-box; padding: 46px 48px 30px;
+  background: var(--card-bg, var(--green)); color: #fff;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; font-size: 13px; line-height: 1.45;
+  display: flex; flex-direction: column;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.pc-head { display: flex; gap: 26px; align-items: flex-start; }
+.pc-titles { flex: 1; min-width: 0; }
+.pc-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.pc-badge { border: 1.5px solid rgba(255,255,255,.75); color: #fff; border-radius: 999px; padding: 2px 10px; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.pc-badge.fill { background: var(--peach); border-color: var(--peach); color: #1A1A1A; }
+.pc-title { font-family: var(--display); font-size: 44px; line-height: 1.02; font-weight: 800; letter-spacing: -0.02em; margin: 0; color: #fff; }
+.pc-desc { margin: 12px 0 0; color: rgba(255,255,255,.85); font-size: 14px; max-width: 520px; }
+.pc-photo { flex: 0 0 220px; height: 200px; border-radius: 16px; overflow: hidden; background: rgba(255,255,255,.08); }
+.pc-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pc-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; margin: 24px 0 18px; }
+.pc-fact { background: rgba(255,255,255,.09); border-radius: 12px; padding: 10px 14px; }
+.pc-fact span { display: block; font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.7); font-weight: 700; }
+.pc-fact strong { display: block; font-family: var(--display); font-size: 18px; line-height: 1.15; margin-top: 3px; }
+.pc-cols { display: grid; grid-template-columns: 38% 1fr; gap: 14px; align-items: start; flex: 1; }
+.pc-need { background: rgba(255,255,255,.09); border-radius: 16px; padding: 18px 20px; }
+.pc-how { background: #fff; color: #1A1A1A; border-radius: 16px; padding: 18px 22px; }
+.pc-need h2, .pc-how h2 { font-family: var(--display); font-size: 19px; font-weight: 800; margin: 0 0 12px; }
+.pc-how h2 { color: var(--card-bg, var(--green)); }
+.pc-ing { margin-bottom: 8px; break-inside: avoid; }
+.pc-ing .amt { display: block; color: var(--peach); font-weight: 800; font-size: 11.5px; }
+.pc-ing .nm { display: block; }
+.pc-step { display: flex; gap: 12px; margin-bottom: 11px; break-inside: avoid; }
+.pc-step .n { flex: 0 0 18px; font-family: var(--display); font-weight: 800; font-size: 20px; line-height: 1.05; color: var(--red); }
+.pc-step strong { display: block; font-size: 13.5px; margin-bottom: 1px; }
+.pc-step p { margin: 0; color: #333; }
+.pc-sub { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 12px 0 8px; }
+.pc-foot { margin-top: 14px; font-size: 10px; color: rgba(255,255,255,.6); text-align: right; }
+
+@media print {
+  @page { margin: 0; }
+  /* Other pages (like the shopping list) keep a normal margin. */
+  body:not(.recipe-print) main#view { padding: 14mm !important; }
+  body.recipe-print { background: var(--card-bg, var(--green)); margin: 0; }
+  body.recipe-print .topbar, body.recipe-print .mock-banner, body.recipe-print .toast, body.recipe-print #modalRoot,
+  body.recipe-print .timers, body.recipe-print .offline-bar, body.recipe-print main#view > *:not(.print-card) { display: none !important; }
+  body.recipe-print main#view { padding: 0 !important; margin: 0 !important; max-width: none !important; }
+  body.recipe-print .print-card { position: static; visibility: visible; display: block; }
+  .pc-page, .pc-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* One-time "Put it on your Home Screen" card */
+.hs-card { display: flex; gap: 14px; align-items: flex-start; background: #fff; border: 1.5px solid var(--line); border-radius: 16px; padding: 16px; margin: -6px 0 22px; box-shadow: 0 2px 10px rgba(31,58,46,.06); }
+.hs-card .hs-logo { width: 48px; height: 48px; flex: none; border-radius: 12px; }
+.hs-card h2 { font-size: 18px; color: var(--green); margin: 2px 0 6px; }
+.hs-card p { margin: 0 0 10px; }
+.hs-steps { margin: 0 0 12px; padding-left: 20px; }
+.hs-steps li { margin: 4px 0; }
+.ios-share { width: 18px; height: 18px; vertical-align: -3px; color: #0A84FF; display: inline-block; }
+
+/* You page */
+.you-page .panel { margin-bottom: 16px; }
+.you-page .panel h2 { margin-bottom: 8px; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.setting:first-of-type { border-top: 0; }
+.setting .label { flex: 0 0 150px; font-weight: 700; margin: 0; }
+.setting .unit-switch { margin: 0; }
+.setting select { min-height: 44px; border: 1.5px solid #8FA397; border-radius: 10px; padding: 8px 12px; font: inherit; background: #fff; }
+.setting .check-row { flex: 0 0 auto; }
+.invite-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.invite-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.who .who-name { color: #fff; text-decoration: none; font-weight: 600; }
+.who .who-name:hover { text-decoration: underline; }
+.kitchen-filters { margin-bottom: 10px; }
+@media (max-width: 600px) { .setting .label { flex-basis: 100%; } .who .who-name { display: none; } }

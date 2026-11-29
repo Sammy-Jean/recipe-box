@@ -1,2 +1,47 @@
+# Recipe Box is private: everything is behind a login.
+# Search engines and AI crawlers: please stay out entirely.
 User-agent: *
+Content-Signal: search=no, ai-input=no, ai-train=no
+Disallow: /
+
+# The same, by name, for crawlers that look for their own entry.
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-User
+User-agent: Claude-SearchBot
+User-agent: anthropic-ai
+User-agent: Google-Extended
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Applebot
+User-agent: Applebot-Extended
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: CCBot
+User-agent: Bytespider
+User-agent: meta-externalagent
+User-agent: Amazonbot
+User-agent: cohere-ai
+User-agent: DuckAssistBot
+Disallow: /
+
+# Link previews: when someone texts or posts a link, these apps may read the login and
+# invite pages and the preview picture, so the link shows "Recipe Box" and the logo.
+# Nothing else.
+User-agent: facebookexternalhit
+User-agent: Facebot
+User-agent: Twitterbot
+User-agent: Slackbot-LinkExpanding
+User-agent: Discordbot
+User-agent: WhatsApp
+User-agent: TelegramBot
+User-agent: LinkedInBot
+User-agent: SkypeUriPreview
+Allow: /$
+Allow: /login
+Allow: /join
+Allow: /s/
+Allow: /icons/
 Disallow: /

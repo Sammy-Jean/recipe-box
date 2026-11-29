@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="theme-color" content="#1F3A2E">
+<title>Join · Recipe Box</title>
+<meta name="description" content="Tap to pick your username and password, then see the recipes, meal plans and shopping lists.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Recipe Box">
+<meta property="og:title" content="You're invited to Recipe Box">
+<meta property="og:description" content="Tap to pick your username and password, then see the recipes, meal plans and shopping lists.">
+<meta property="og:url" content="__ORIGIN__/join">
+<meta property="og:image" content="__ORIGIN__/icons/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Recipe Box logo and the words: our recipes, meal plans and shopping lists, all in one place. Friends only.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="You're invited to Recipe Box">
+<meta name="twitter:description" content="Tap to pick your username and password, then see the recipes, meal plans and shopping lists.">
+<meta name="twitter:image" content="__ORIGIN__/icons/og-image.png">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Recipe Box">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="login-body">
+<form class="login-card" id="joinForm" novalidate>
+  <h1>Recipe Box</h1>
+  <p id="hello">Checking your invite…</p>
+  <div id="fields" hidden>
+    <div class="field">
+      <label for="name">Your name</label>
+      <input id="name" name="name" autocomplete="name" maxlength="60" required>
+    </div>
+    <div class="field">
+      <label for="username">Pick a username</label>
+      <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <span class="help">Lowercase letters and numbers. You'll use it to log in.</span>
+    </div>
+    <div class="field">
+      <label for="password">Pick a password</label>
+      <input id="password" name="password" type="password" autocomplete="new-password" required placeholder="At least 8 characters">
+    </div>
+  </div>
+  <p class="error hidden" id="err" role="alert"></p>
+  <button class="btn" type="submit" id="go" hidden>Join</button>
+  <p class="fine" id="haveLogin"><a href="/login">Already have a login? Log in</a></p>
+</form>
+<script src="/join.js"></script>
+</body>
+</html>

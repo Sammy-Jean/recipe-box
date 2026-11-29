@@ -1,8 +1,8 @@
 // All the server endpoints the web app talks to, under /api/...
 import { openList, listText, rebuildWrites } from '../../lib/recipe-list.js';
-import { signToken, sessionCookie, SESSION_DAYS, hashPassword } from '../../lib/auth.js';
+import { signToken, sessionCookie, SESSION_DAYS, hashPassword, randomToken } from '../../lib/auth.js';
 import { getStore, readJSON, updateJSON } from '../../lib/store.js';
-import { scrapeUrl, fetchPreviewImage } from '../../lib/scrape.js';
+import { importLink, fetchPreviewImage } from '../../lib/scrape.js';
 import {
   requireSecret, checkLogin, passwordVersion, publicUser, can, buildRecipe, indexEntry,
   uniqueSlug, httpError, validSlug, loadUsers, ownerAccount, ROLES,
@@ -40,6 +40,18 @@ function cleanMine(data) {
     .slice(0, 60)
     .sort(byName);
   return { slugs: cleanSlugs(data && data.slugs), collections };
+}
+// Count everyone's favorites from their files. Only needed once, before the tally file exists.
+async function tallyFavorites(store) {
+  const files = (await store.list('mine')).filter((n) => /^[a-z0-9._-]+\.json$/i.test(n)).slice(0, 40);
+  const texts = await Promise.all(files.map((n) => store.getText(`mine/${n}`)));
+  const counts = {};
+  for (const t of texts) {
+    let data = null;
+    try { data = JSON.parse(t); } catch { continue; }
+    for (const s of cleanMine(data).slugs) counts[s] = (counts[s] || 0) + 1;
+  }
+  return counts;
 }
 function cleanMade(data) {
   const log = {};
@@ -116,6 +128,18 @@ async function addRecipes(store, inputs, user, message) {
   }, message);
 }
 
+// The login cookie for a person.
+async function loginCookie(user, env) {
+  const exp = Date.now() + SESSION_DAYS * 86400000;
+  const token = await signToken({ t: 'session', u: user.username, pv: await passwordVersion(user, env), exp }, requireSecret(env));
+  return sessionCookie(token, SESSION_DAYS * 86400);
+}
+const INVITE_DAYS = 14;
+const cleanInvites = (data) => (Array.isArray(data && data.invites) ? data.invites : []);
+// Invites still waiting: not used, not cancelled, not too old.
+const openInvites = (list) => list.filter((i) => !i.usedBy && !i.cancelled && Date.parse(i.expires) > Date.now());
+const USERNAME_RULE = /^[a-z0-9._-]{2,32}$/;
+
 async function handle(ctx) {
   const { request, env } = ctx;
   const method = request.method;
@@ -139,9 +163,42 @@ async function handle(ctx) {
       await new Promise((r) => setTimeout(r, 400));
       throw httpError(401, "That username and password don't match.");
     }
-    const exp = Date.now() + SESSION_DAYS * 86400000;
-    const token = await signToken({ t: 'session', u: user.username, pv: await passwordVersion(user, env), exp }, requireSecret(env));
-    return json({ user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token, SESSION_DAYS * 86400) });
+    return json({ user: publicUser(user) }, 200, { 'Set-Cookie': await loginCookie(user, env) });
+  }
+
+  // ---------- joining with an invite link (no login needed) ----------
+  if (route === 'join') {
+    const input = method === 'POST' ? await body(request) : {};
+    const code = String(method === 'POST' ? input.code || '' : new URL(request.url).searchParams.get('code') || '');
+    const gone = () => httpError(400, 'This invite link has expired, was already used, or was cancelled. Ask for a new one.');
+    if (!/^[A-Za-z0-9_-]{12,40}$/.test(code)) throw gone();
+    if (method === 'GET') {
+      const cur = await store.getLatest('invites.json');
+      const inv = openInvites(cleanInvites(cur && cur.data)).find((i) => i.id === code);
+      if (!inv) throw gone();
+      return json({ name: inv.name, invitedBy: inv.byName });
+    }
+    if (method === 'POST') {
+      const owner = ownerAccount(env);
+      const username = String(input.username || '').trim().toLowerCase();
+      const name = String(input.name || '').trim().slice(0, 60);
+      if (!USERNAME_RULE.test(username)) throw httpError(400, 'Usernames are 2 to 32 letters, numbers, dots, dashes or underscores.');
+      if (owner && username === owner.username) throw httpError(400, 'That username is taken. Try another.');
+      if (String(input.password || '').length < 8) throw httpError(400, 'Passwords need at least 8 characters.');
+      const pw = await hashPassword(String(input.password));
+      const created = await store.transaction(['users.json', 'invites.json'], (cur) => {
+        const invites = cleanInvites(cur['invites.json']);
+        const inv = openInvites(invites).find((i) => i.id === code);
+        if (!inv) throw gone();
+        const users = Array.isArray(cur['users.json'] && cur['users.json'].users) ? cur['users.json'].users : [];
+        if (users.some((u) => u.username === username)) throw httpError(400, 'That username is taken. Try another.');
+        const person = { username, name: name || inv.name, role: inv.role, ...pw, addedBy: inv.by, createdAt: new Date().toISOString() };
+        inv.usedBy = username;
+        inv.usedAt = person.createdAt;
+        return { writes: { 'users.json': { ...(cur['users.json'] || {}), users: [...users, person] }, 'invites.json': { invites } }, value: person };
+      }, `Joined with an invite: ${username}`);
+      return json({ user: publicUser(created) }, 201, { 'Set-Cookie': await loginCookie(created, env) });
+    }
   }
   if (route === 'logout' && method === 'POST') {
     return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie('', 0) });
@@ -150,6 +207,62 @@ async function handle(ctx) {
   const user = needUser(ctx);
 
   if (route === 'me' && method === 'GET') return json({ user });
+
+  // ---------- change your own password ----------
+  if (route === 'me/password' && method === 'POST') {
+    const owner = ownerAccount(env);
+    if (owner && user.username === owner.username) throw httpError(400, "Your password is the OWNER_PASSWORD setting in Cloudflare. Change it there.");
+    const { current, password } = await body(request);
+    if (String(password || '').length < 8) throw httpError(400, 'Your new password needs at least 8 characters.');
+    if (!(await checkLogin(env, store, user.username, String(current || '')))) throw httpError(400, "Your current password isn't right.");
+    const pw = await hashPassword(String(password));
+    let updated = null;
+    await updateJSON(store, 'users.json', (data) => {
+      const u = (data.users || []).find((x) => x.username === user.username);
+      if (!u) throw httpError(404, 'Person not found.');
+      Object.assign(u, pw);
+      updated = u;
+      return data;
+    }, `Password change: ${user.username}`, { users: [] });
+    // A new password logs out other devices. Keep this one logged in.
+    return json({ ok: true }, 200, { 'Set-Cookie': await loginCookie(updated, env) });
+  }
+
+  // ---------- invite links ----------
+  if (route === 'invites' || route.startsWith('invites/')) {
+    if (!can.addPeople(user)) throw httpError(403, "You can't invite people.");
+    const isOwner = can.managePeople(user);
+    const mine = (i) => isOwner || i.by === user.username;
+    const show = (i) => ({ id: i.id, name: i.name, role: i.role, by: i.by, byName: i.byName, expires: i.expires });
+    if (route === 'invites' && method === 'GET') {
+      const cur = await store.getLatest('invites.json');
+      return json({ invites: openInvites(cleanInvites(cur && cur.data)).filter(mine).map(show) });
+    }
+    if (route === 'invites' && method === 'POST') {
+      const input = await body(request);
+      const name = String(input.name || '').trim().slice(0, 60);
+      if (!name) throw httpError(400, 'Add their name.');
+      if (!ROLES.includes(input.role) || input.role === 'owner') throw httpError(400, 'Pick contributor or viewer.');
+      const invite = { id: randomToken(12), name, role: input.role, by: user.username, byName: user.name || user.username, createdAt: new Date().toISOString(), expires: new Date(Date.now() + INVITE_DAYS * 86400000).toISOString() };
+      await updateJSON(store, 'invites.json', (data) => {
+        // Keep the file small: drop invites that ended more than 60 days ago.
+        const keep = cleanInvites(data).filter((i) => Date.parse(i.expires) > Date.now() - 60 * 86400000);
+        if (openInvites(keep).filter((i) => i.by === user.username).length >= 20) throw httpError(400, 'You have 20 invites waiting. Cancel some first.');
+        return { invites: [...keep, invite] };
+      }, `Invite: ${name} (by ${user.username})`, { invites: [] });
+      return json({ invite: show(invite), path: `/join#${invite.id}` }, 201);
+    }
+    if (parts.length === 2 && method === 'DELETE') {
+      await updateJSON(store, 'invites.json', (data) => {
+        const invites = cleanInvites(data);
+        const inv = invites.find((i) => i.id === parts[1]);
+        if (!inv || !mine(inv)) throw httpError(404, 'Invite not found.');
+        inv.cancelled = true;
+        return { invites };
+      }, `Cancel invite (${user.username})`, { invites: [] });
+      return json({ ok: true });
+    }
+  }
 
   // ---------- recipes ----------
   if (route === 'recipes' && method === 'GET') {
@@ -217,7 +330,7 @@ async function handle(ctx) {
     if (!can.addRecipes(user)) throw httpError(403, "Your account can view recipes but can't add them.");
     const { url } = await body(request);
     try {
-      const recipe = await scrapeUrl(String(url || '').trim());
+      const recipe = await importLink(String(url || '').trim());
       return json({ recipe });
     } catch (e) {
       throw httpError(422, e.message);
@@ -275,8 +388,9 @@ async function handle(ctx) {
       const rename = input.rename ? { from: cleanName(input.rename.from), to: cleanName(input.rename.to) } : null;
       const drop = cleanName(input.drop);
       if (!add.length && !remove.size && !collect && !(rename && rename.from && rename.to) && !drop) throw httpError(400, 'Nothing to change.');
-      const value = await store.transaction([path], (cur) => {
+      const value = await store.transaction([path, 'favcounts.json'], async (cur) => {
         const m = cleanMine(cur[path]);
+        const before = new Set(m.slugs);
         const same = (a, b) => a.toLowerCase() === b.toLowerCase();
         if (remove.size) {
           m.slugs = m.slugs.filter((x) => !remove.has(x));
@@ -301,7 +415,12 @@ async function handle(ctx) {
         }
         if (drop) m.collections = m.collections.filter((c) => !same(c.name, drop));
         const next = cleanMine(m);
-        return { writes: { [path]: next }, value: next };
+        // Keep the family tally in step, so the home page reads one small file however many people there are.
+        const counts = cur['favcounts.json'] && cur['favcounts.json'].counts ? { ...cur['favcounts.json'].counts } : await tallyFavorites(store);
+        const after = new Set(next.slugs);
+        for (const s of after) if (!before.has(s)) counts[s] = (counts[s] || 0) + 1;
+        for (const s of before) if (!after.has(s)) { counts[s] = (counts[s] || 0) - 1; if (counts[s] <= 0) delete counts[s]; }
+        return { writes: { [path]: next, 'favcounts.json': { counts } }, value: next };
       }, `Favorites (${user.username})`);
       return json(value);
     }
@@ -333,17 +452,10 @@ async function handle(ctx) {
 
   // ---------- family favorites and "made it" counts, for the home page ----------
   if (route === 'family' && method === 'GET') {
-    const files = (await store.list('mine')).filter((n) => /^[a-z0-9._-]+\.json$/i.test(n)).slice(0, 40);
-    const [texts, madeText] = await Promise.all([
-      Promise.all(files.map((n) => store.getText(`mine/${n}`))),
-      store.getText('made.json'),
-    ]);
-    const favorites = {};
-    for (const t of texts) {
-      let data = null;
-      try { data = JSON.parse(t); } catch { continue; }
-      for (const s of cleanMine(data).slugs) favorites[s] = (favorites[s] || 0) + 1;
-    }
+    const [tallyText, madeText] = await Promise.all([store.getText('favcounts.json'), store.getText('made.json')]);
+    let favorites = null;
+    try { favorites = JSON.parse(tallyText).counts; } catch { /* no tally yet */ }
+    if (!favorites) favorites = await tallyFavorites(store);
     let madeData = null;
     try { madeData = JSON.parse(madeText); } catch { /* nothing made yet */ }
     const made = {};

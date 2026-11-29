@@ -146,3 +146,24 @@ export function parseRecipeText(raw) {
     totalMinutes,
   };
 }
+
+// Links in a caption or message that could be the full recipe on a website. Social sites,
+// link-in-bio pages and shops are left out, since they never hold the recipe itself.
+const NOT_RECIPE_SITES = /(^|\.)(tiktok\.com|instagram\.com|facebook\.com|fb\.watch|fb\.com|threads\.net|youtube\.com|youtu\.be|pinterest\.com|pin\.it|x\.com|twitter\.com|snapchat\.com|linktr\.ee|beacons\.ai|stan\.store|campsite\.bio|amazon\.com|amzn\.to|liketk\.it|ltk\.app|shopmy\.us|spotify\.com|apple\.com)$/i;
+export function recipeLinksIn(text) {
+  const found = [];
+  const s = String(text || '');
+  const add = (raw) => {
+    let u = raw.replace(/[.,;:!?)\]}'"]+$/, '');
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    try {
+      const p = new URL(u);
+      if (!NOT_RECIPE_SITES.test(p.hostname.replace(/^www\./i, ''))) found.push(p.toString());
+    } catch { /* not a link */ }
+  };
+  for (const m of s.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"'()]+/gi)) add(m[0]);
+  // "Full recipe: mysite.com/tacos" written without http or www (a path is needed, so a
+  // plain "Amazon.com" mention doesn't count).
+  for (const m of s.matchAll(/(?:^|[\s(])((?:[a-z0-9-]+\.)+(?:com|net|org|co|blog|kitchen|recipes|food|us|ca|uk)\/[^\s<>"'()]+)/gi)) add(m[1]);
+  return [...new Set(found)].slice(0, 3);
+}

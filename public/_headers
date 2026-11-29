@@ -1,10 +1,13 @@
+# Every file: never show up in search engines or AI tools.
+/*
+  X-Robots-Tag: noindex, nofollow, noarchive, nosnippet, noimageindex
+
 # Plain static files (code and the built-in USDA nutrition table). These skip the login check
 # in functions/_middleware.js (see _routes.json), so loading them never counts against the
 # free Functions request limit. Recipes and accounts still need a login.
 /shared/*
   Cache-Control: public, max-age=3600
   X-Content-Type-Options: nosniff
-  X-Robots-Tag: noindex, nofollow
 /app.css
   Cache-Control: public, max-age=3600
   X-Content-Type-Options: nosniff

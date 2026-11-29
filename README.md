@@ -8,7 +8,7 @@ A private recipe website for you and the people you invite.
 - **What can I make?** List what's in your kitchen and your recipes are ranked by how much of each you already have.
 - **Cooking mode** keeps your screen on and walks you through one step at a time.
 - **Text a recipe** to anyone in your recipe box. The link is the recipe's own permanent address, so it only opens for people with a login; anyone not logged in logs in first and then lands on the recipe.
-- **Your own logins.** You're the owner. Anyone who is logged in can add a friend or family member as a "contributor" (can add recipes and edit their own) or a "viewer" (can browse, plan and cook). Only you see the full list of people, and only you can change someone's role, reset a password or remove them.
+- **Your own logins.** You're the owner. Anyone who is logged in can add a friend as a "contributor" (can add recipes and edit their own) or a "viewer" (can browse, plan and cook). Only you see the full list of people, and only you can change someone's role, reset a password or remove them.
 
 Everything is saved as plain files in a private GitHub repository that you own. Nothing uses Google, ads or tracking, and search engines are told to stay out.
 
@@ -74,17 +74,19 @@ If you forget a variable, add it under your project's **Settings → Variables a
 
 ## Everyday use
 
-The home page is a search box and a short menu: **Add a recipe**, **Browse recipes**, **Build my day**, **Plan my week**, **Shopping list** and **What can I make?** Below that are today's meals, **My favorites**, **Family favorites / New this week**, and the recipes you opened lately. Recipes only show up once you search or tap **Browse recipes**.
+The home page is a search box and a short menu: **Add a recipe**, **Browse recipes**, **Build my day**, **Plan my week**, **Shopping list** and **What can I make?** Below that are today's meals, **My favorites**, **Everyone's favorites / New this week**, and the recipes you opened lately. Recipes only show up once you search or tap **Browse recipes**.
 
 | To... | Do this |
 |---|---|
+| Find something easy or kid-friendly | **Browse recipes → Show**: Easy (30 minutes or less, 10 ingredients or fewer), Kid-friendly, or both. Kid-friendly is a best guess: no hot peppers, alcohol or strong flavors. Add the tag "Kid-friendly" to a recipe to always include it, or "Not for kids" to leave it out. |
 | Find a recipe | Type in the search box on the home page. Recipes with your words in the name come first. For diet, meal and cuisine filters, tap **Filter** under the results or **Browse recipes**. |
 | Keep a favorite | Open a recipe and tap **Favorite** (tap again to take it out). Everyone has their own favorites, and they follow you to any device. |
 | Sort favorites into collections | On a favorite, tap **Add to a collection** (or **Change collections**) and tick or start one, like "Thanksgiving" or "Quick lunches". Rename or delete them under **My favorites → Edit collections**. |
 | Mark that you cooked something | Tap **Made it** on the recipe. Everyone sees "Made 3 times · last on Nov 20 by Mom". Tap it again the same day to undo. |
-| See what the family likes | **Family favorites** on the home page shows the recipes the most people favorited. **New this week** shows what was added in the last 7 days. |
+| See what everyone likes | **Everyone's favorites** on the home page shows the recipes the most people favorited. **New this week** shows what was added in the last 7 days. |
 | Save a recipe from a website | **Add → From a link**, paste, check it over, **Save** |
-| Save one from Instagram, TikTok, Facebook, a text or an email | **Add → Paste text**. Copy the caption or message, paste it, tap **Sort it into a recipe**, check the boxes, **Save**. You can paste the post's link too, so you can find the video again. |
+| Save one from TikTok, Instagram or Facebook | **Add → From a link** and paste the post's link. If the caption links to the recipe on a website, the full recipe (with photo) comes from there; otherwise the caption is sorted into ingredients and steps. TikTok works reliably. Instagram and Facebook sometimes don't share the caption: then copy it and use **Paste text**. Posts that only say "link in bio" can't be followed: open their profile link and paste that page's link instead. |
+| Save one from a text or an email (or any caption) | **Add → Paste text**. If the text links to a recipe website, you'll get a **Get it from…** button for the full version. Copy the caption or message, paste it, tap **Sort it into a recipe**, check the boxes, **Save**. You can paste the post's link too, so you can find the video again. |
 | Save lots at once | **Add → Lots of links**, paste one per line |
 | Import a spreadsheet | **Add → Spreadsheet**, download the template, fill it in, save as CSV, upload |
 | See swaps | Open a recipe and tap **Show GF swaps** or **Show DF swaps** |
@@ -95,16 +97,35 @@ The home page is a search box and a short menu: **Add a recipe**, **Browse recip
 | Move a meal | Tap **Move** on the meal and pick the day (this week or next). |
 | Reuse a week | **Meal plan → Menus**. Save this week as a menu ("Taco week"), or add a saved menu, or the week before, to any week. |
 | Shop | The shopping list under the plan updates by itself. Tap **Text list** to send it to your phone. |
+| Pick by meal on "What can I make?" | Use **Meal** (Breakfast, Dinner, Lunch, Snacks), **Show** (Easy, Kid-friendly) and **Diet** above the matches. |
 | Use it with no signal | Open the site once with a connection. After that, your meal plan, shopping list and any recipe you've opened still open with no signal, and a strip at the top says you're offline. Checkmarks you make offline are kept on the phone and saved when the signal comes back. Adding or changing recipes needs a connection. |
-| Put it on your home screen | iPhone: open the site in Safari, tap Share, then **Add to Home Screen**. Android: Chrome menu, then **Add to Home screen** or **Install app**. |
+| Put it on your home screen | Phones show a one-time card on the home page with the taps (and a real **Install** button on Android). It's also under **You → Home Screen** any time. |
 | Text a recipe | Open it and tap **Text it** (on a computer: **Share**, then **Copy link** or **Email it**) |
-| Save a PDF | **Save as PDF** on any recipe, then choose "Save as PDF" in the print window |
+| Save a PDF | **Save as PDF** on any recipe, then choose "Save as PDF" in the print window. You get one styled page: title, quick facts (time, serves, oven, calories), what you need and the steps, shrunk to fit. It follows your servings and Cups/Grams choice. |
 | Delete a recipe | **Edit**, then **Delete recipe** at the bottom |
-| Add a friend or family member | **People** (anyone can add) |
-| See everyone, change someone's password or remove them | **People** (owner only) |
-| Change your own password | Change `OWNER_PASSWORD` in Cloudflare and redeploy |
+| Add a friend | **You → Invite someone**. Text or email them the link; they pick their own username and password. Links work once, for 14 days. (Or **Set up a login for someone** to make it yourself.) |
+| Your settings | **You**: Cups or Grams, daily calories, which swaps to show, Home Screen help, log out |
+| Change your password | **You → Password**. The owner's password is `OWNER_PASSWORD` in Cloudflare: change it there and redeploy. |
+| See everyone, change someone's role or password, or remove them | **You → See everyone** (owner only) |
 
 Some sites block automatic imports or don't include recipe data. You'll see a message, and you can type those in instead.
+
+## Keeping it out of Google and AI tools
+
+Everything is behind a login, so search engines and AI crawlers can only ever reach the login page. On top of that, every page and file tells them to stay out (`robots.txt`, a "noindex" tag and header on everything, and a no-AI content signal).
+
+Link previews are the one exception: when someone texts or posts a link, apps like iMessage, WhatsApp and Facebook may read the login and invite pages and the picture in `public/icons/og-image.png`, so the link shows the Recipe Box logo and a short description instead of a bare web address. They can't see any recipes.
+
+Once your own domain is connected, also turn on Cloudflare's blocker: in the dashboard pick the domain, go to **Security → Settings**, find **Block AI bots**, and choose **Block on all pages**. Under **AI Crawl Control** you can block the Search, Agent and Training groups too.
+
+## Using your own domain (like ourrecipebox.com)
+
+1. In Cloudflare, go to **Domain Registration → Register Domains**, search for the name and buy it (a .com is about $10–11 a year, the same price every year).
+2. Go to **Workers & Pages → recipe-box → Custom domains → Set up a custom domain**, type the domain and continue. Cloudflare sets up the rest. It can take a few minutes to start working.
+3. Optional: add `www.` the same way, so both work.
+4. Your old `recipe-box-eal.pages.dev` address keeps working, so links you've already sent still open.
+
+Do this **before** asking everyone to put the site on their Home Screen. Logins, the offline copy and Home Screen icons belong to one web address, so people need to log in again and re-add the icon on the new address.
 
 ## Loading the 1,935 starter recipes
 
@@ -151,10 +172,10 @@ It runs in your browser in a split second and costs no extra server requests. It
 - **Photos.** Recipes you add from a link save that page's preview photo link (its og:image). The picture itself is never downloaded or stored; it loads from the recipe site. Everything else gets cover art drawn by the site: the color shows the cuisine and the icon shows the kind of dish. It takes no storage. Paste a photo link in **Edit** anytime to use a real picture.
 
 - **Offline on iPhone** works best from the home screen icon. Safari clears saved website data for sites that aren't on the home screen if you don't visit for a while, so the offline copy may need a visit with signal first. Logging out clears the offline copy from that device.
-- **Your recipes are yours.** Every recipe is a readable file in `recipe-box-data/recipes/`, with a full history of every change. Each person's meal plans are in `plans/`, their favorites and collections in `mine/`, their saved menus in `menus/` and their kitchen list in `pantry/`. Everyone's **Made it** marks are in `made.json`. If you delete one by mistake, GitHub's history still has it.
+- **Your recipes are yours.** Every recipe is a readable file in `recipe-box-data/recipes/`, with a full history of every change. Each person's meal plans are in `plans/`, their favorites and collections in `mine/`, their saved menus in `menus/` and their kitchen list in `pantry/`. Everyone's **Made it** marks are in `made.json`, the everyone's-favorites tally in `favcounts.json`, and invite links in `invites.json`. If you delete one by mistake, GitHub's history still has it.
 - **If you edit files directly on GitHub,** go to **People → Rebuild recipe list** afterward so the site picks up the changes.
 - **Swaps and gluten/dairy labels are matched by ingredient name.** They're helpful reminders, not a guarantee. Always check product labels for anyone with celiac disease or a milk allergy.
-- **Free plan limits:** 100,000 server requests a day, far more than a family site uses. Cloudflare's free plan also allows only about 10 ms of computing per request. The site is built for that: the recipe list is stored in small files of 150 recipes (`index/0001.json`, `index/0002.json`, … plus `slugs.json`, which says which file each recipe is in), so a save only rewrites one small file. With all 1,935 starter recipes loaded, saving a batch of 25 takes about 4 ms and an edit about 3 ms.
+- **Free plan limits:** 100,000 server requests a day, far more than a site for friends uses. Cloudflare's free plan also allows only about 10 ms of computing per request. The site is built for that: the recipe list is stored in small files of 150 recipes (`index/0001.json`, `index/0002.json`, … plus `slugs.json`, which says which file each recipe is in), so a save only rewrites one small file. With all 1,935 starter recipes loaded, saving a batch of 25 takes about 4 ms and an edit about 3 ms.
 
 ## Trying it on your own computer (optional)
 
@@ -173,6 +194,7 @@ Tests: `npm test` (server, GitHub storage and nutrition checks).
 ```
 public/            the website (pages, styles, app code)
   sw.js            the offline copy (fresh from the internet when there's a signal)
+  join.html        where invited people pick their username and password
   icons/           home screen icons
   shared/          ingredient parsing, swaps, shopping lists, nutrition, pasted-text reader
 functions/         server code Cloudflare runs
