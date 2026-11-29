@@ -116,14 +116,18 @@ Everything is behind a login, so search engines and AI crawlers can only ever re
 
 Link previews are the one exception: when someone texts or posts a link, apps like iMessage, WhatsApp and Facebook may read the login and invite pages and the picture in `public/icons/og-image.png`, so the link shows the Recipe Box logo and a short description instead of a bare web address. They can't see any recipes.
 
-Once your own domain is connected, also turn on Cloudflare's blocker: in the dashboard pick the domain, go to **Security → Settings**, find **Block AI bots**, and choose **Block on all pages**. Under **AI Crawl Control** you can block the Search, Agent and Training groups too.
+Once ourrecipebox.app is connected, also turn on Cloudflare's blocker: in the dashboard pick the domain, go to **Security → Settings**, find **Block AI bots**, and choose **Block on all pages**. Under **AI Crawl Control** you can block the Search, Agent and Training groups too.
 
-## Using your own domain (like ourrecipebox.com)
+## Your domain: ourrecipebox.app
 
-1. In Cloudflare, go to **Domain Registration → Register Domains**, search for the name and buy it (a .com is about $10–11 a year, the same price every year).
-2. Go to **Workers & Pages → recipe-box → Custom domains → Set up a custom domain**, type the domain and continue. Cloudflare sets up the rest. It can take a few minutes to start working.
-3. Optional: add `www.` the same way, so both work.
+The site's address is **https://ourrecipebox.app**. Nothing in the code names the address: login links, invite links and link previews all use whatever address the page was opened on.
+
+1. In Cloudflare, go to **Domain Registration → Register Domains**, search for `ourrecipebox.app` and buy it. Turn on auto-renew. Cloudflare charges the registry's price with no markup (about $14 a year for .app once the first year is up).
+2. Go to **Workers & Pages → recipe-box → Custom domains → Set up a custom domain**, type `ourrecipebox.app` and continue. Cloudflare sets up the rest, including the secure lock. It can take a few minutes to start working.
+3. Optional: add `www.ourrecipebox.app` the same way, so both work.
 4. Your old `recipe-box-eal.pages.dev` address keeps working, so links you've already sent still open.
+
+Browsers only open .app addresses over a secure (https) connection. Cloudflare handles that automatically, so there's nothing to set up; just don't be surprised if the address won't open in the first few minutes while the certificate is issued.
 
 Do this **before** asking everyone to put the site on their Home Screen. Logins, the offline copy and Home Screen icons belong to one web address, so people need to log in again and re-add the icon on the new address.
 
