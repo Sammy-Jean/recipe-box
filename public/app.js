@@ -295,7 +295,7 @@ function plateSvg(fill) {
     ${part('dairy', 'M222 40 m-24 0 a24 24 0 1 0 48 0 a24 24 0 1 0 -48 0', 222, 45, 'Dairy')}
   </svg>`;
 }
-function nutritionPanel(r, est, calories, diet = []) {
+function nutritionPanel(r, est, calories, diet = [], fold = null) {
   const servings = Number(r.servings) || 0;
   const per = est.perServing;
   const targets = plateTargets(calories);
@@ -323,8 +323,14 @@ function nutritionPanel(r, est, calories, diet = []) {
     ? `One serving is about right`
     : `Have about <strong>${formatQty(amt)} ${amt > 1 ? 'servings' : 'of a serving'}</strong>`;
   const shareWord = { 'Main dish': 'a main meal', Soup: 'a main meal', Breakfast: 'breakfast', Side: 'a side', Snack: 'a snack', Dessert: 'a dessert', Baking: 'a bread or baked treat', Drink: 'a drink', 'Sauce & dressing': 'a sauce', Basics: 'a side' }[type] || 'a meal';
-  return `<section class="panel nutri-panel" id="nutrition">
-    <div class="nutri-head"><h2>Nutrition</h2>
+  // On the recipe page it folds up into one line, so the page is mostly the recipe.
+  const quick = [['kcal', 'cal'], ['carbs', 'g carbs'], ['protein', 'g protein'], ['fat', 'g fat']]
+    .map(([k, unit]) => `${roundNutrient(k, per[k]).toLocaleString()} ${unit}`).join(' · ');
+  const open = fold ? `<details class="panel nutri-panel fold" id="nutrition" ${fold.open ? 'open' : ''}>
+    <summary><span class="fold-title">Nutrition</span><span class="fold-line">${per.kcal >= 5 ? `${esc(quick)}${servings ? ' a serving' : ''}` : 'Not enough to count'}</span></summary>`
+    : `<section class="panel nutri-panel" id="nutrition">`;
+  return `${open}
+    <div class="nutri-head">${fold ? '' : '<h2>Nutrition</h2>'}
       <label class="cal-pick no-print">My daily calories
         <select id="calPick">${CALORIE_LEVELS.filter((c) => c >= 1200).map((c) => `<option value="${c}" ${c === calories ? 'selected' : ''}>${c.toLocaleString()}${c === 2000 ? ' (most adults)' : ''}</option>`).join('')}</select></label></div>
     <div class="nutri-grid">
@@ -345,7 +351,7 @@ function nutritionPanel(r, est, calories, diet = []) {
     </div>
     ${diet.length ? `<p class="fine"><strong>About the labels:</strong> No added sugar means no sugar, honey, syrup or sweet sauce in the list (monk fruit, stevia and allulose are fine). Keto means 10 g or less of net carbs a serving, with carbs under 20% of the calories. Diabetic-friendly means no added sugar and ${({ 'Main dish': 45, Soup: 45, Breakfast: 45, Drink: 15 })[type] ?? 30} g of carbs or less a serving. These are estimates to help you choose, not medical advice. Follow your own doctor's or dietitian's plan.</p>` : ''}
     <p class="fine">Counted ${est.counted} of ${est.considered} ingredients${est.missed.length ? ` (left out: ${est.missed.map(esc).join('; ')})` : ''}. Nutrition is estimated from USDA FoodData Central. Daily amounts follow USDA MyPlate. Brands and exact sizes will change the numbers.</p>
-  </section>`;
+  </${fold ? 'details' : 'section'}>`;
 }
 
 // Diet labels (Keto, Diabetic-friendly, No added sugar) are worked out here in the browser
@@ -480,6 +486,250 @@ function homeScreenCard() {
       <div class="grow"><h2>Put Recipe Box on your Home Screen</h2>${homeScreenSteps()}
         <button class="btn secondary small" type="button" id="hsDone">Got it</button></div>
     </section>`;
+}
+
+/* The tour: offered once on the home page, and anytime from You → Take the tour.
+   Each step dims the page and rings the thing it's talking about. */
+const tourKey = () => 'tour:' + (me ? me.username : '');
+const tipKey = () => 'moreTip:' + (me ? me.username : '');
+const seen = (key) => { try { return localStorage.getItem(key) === '1'; } catch { return true; } };
+const markSeen = (key) => { try { localStorage.setItem(key, '1'); } catch { /* storage off */ } };
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+let tour = null;
+
+// The first of these that's on screen (the phone and computer menus differ).
+function visibleOne(selectors) {
+  for (const sel of [].concat(selectors)) {
+    const el = document.querySelector(sel);
+    if (el && el.getClientRects().length && el.getBoundingClientRect().width > 0) return el;
+  }
+  return null;
+}
+
+function tourSteps(slug) {
+  const home = '#/';
+  const recipe = '#/r/' + slug;
+  return [
+    { route: home, ready: '.tiles', target: '#hq', title: 'Search', text: 'Find any recipe by name or ingredient. Try "tacos" or "chicken".' },
+    { route: home, ready: '.tiles', target: '.tiles', title: 'Shortcuts', text: 'Browse recipes, build a day of meals, plan your week, see the shopping list, or find what you can make with what you have.' },
+    { route: home, ready: '.tiles', target: ['[aria-label="My favorites"] .sec-head', '[aria-label="My favorites"] .coll-chips, [aria-label="My favorites"] .home-empty, [aria-label="My favorites"] .mini'], title: 'Your favorites', text: 'Tap the heart on any recipe to keep it here. You can sort favorites into collections, like "Thanksgiving".' },
+    { route: home, ready: '.tiles', target: 'a[data-nav="plan"]', title: 'Meal plan', text: 'Pick meals for each day. The shopping list adds itself up from your plan.' },
+    { route: home, ready: '.tiles', target: '#navAdd', skip: () => !canAdd(), title: 'Add recipes', text: 'Paste a link from a recipe website, TikTok or Instagram, or paste a text or an email.' },
+    { route: home, ready: '.tiles', target: '#navYou', title: 'You', text: 'Your settings, your password and invites. You can take this tour again here.' },
+    { route: recipe, ready: '#cook', center: true, title: 'Now a recipe', text: "Here's what you'll find when you open one." },
+    { route: recipe, ready: '#cook', target: '#cook', title: 'Start cooking', text: 'Big steps, one at a time, and your screen stays on while you cook.' },
+    { route: recipe, ready: '#cook', target: '#favBtn', title: 'Favorite', text: 'Tap the heart to save it to My favorites.' },
+    { route: recipe, ready: '#cook', target: '#moreBtn', glow: '#moreBtn', title: 'More options are here', text: 'Tap ⋯ for Add to meal plan, Made it, Text it, Save as PDF, collections and Edit.' },
+    { route: recipe, ready: '#cook', target: ['.ing-head', '.ing-tools'], title: 'Servings and grams', text: 'Tap − or + and every amount changes. Switch to Grams if you weigh things.' },
+    { route: recipe, ready: '#cook', target: '.steps-panel .tmr', skip: () => !visibleOne('.steps-panel .tmr'), title: 'Timers', text: 'Tap a time in a step to start a timer. It keeps going while you look around.' },
+    { route: recipe, ready: '#cook', target: '#nutrition', title: 'Nutrition', text: 'Calories, carbs, protein and fat, folded up at the bottom. Tap to see more.' },
+    { route: recipe, ready: '#cook', center: true, last: true, title: "That's the tour!", text: 'You can take it again anytime from the You tab. Enjoy cooking!' },
+  ];
+}
+
+async function startTour({ offer = false } = {}) {
+  if (tour) return;
+  tour = { end: () => {} }; // claimed, so a double tap doesn't start two
+  markSeen(tourKey());
+  const [recipes, favs] = await Promise.all([loadIndex(), loadFavs().catch(() => NO_FAVS)]);
+  const have = new Set(recipes.map((r) => r.slug));
+  const pick = favs.slugs.find((s) => have.has(s))
+    || (recipes.find((r) => r.servings && r.totalMinutes && r.totalMinutes <= 60) || recipes[0] || {}).slug;
+  let steps = tourSteps(pick);
+  if (!pick) steps = steps.filter((s) => !s.route.startsWith('#/r/'));
+  if (offer) {
+    const first = String(me.name || me.username).trim().split(' ')[0];
+    steps.unshift({ route: '#/', ready: '#hq', center: true, offer: true, title: `Welcome, ${first}!`, text: 'Want a quick tour? It takes about a minute.' });
+  }
+  const box = document.createElement('div');
+  box.className = 'tour';
+  box.innerHTML = `<div class="tour-block"></div><div class="tour-spot"></div>
+    <div class="tour-tip bubble" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourText">
+      <p class="tour-count" id="tourCount"></p><h2 id="tourTitle"></h2><p id="tourText"></p>
+      <div class="tour-btns" id="tourBtns"></div></div>`;
+  document.body.appendChild(box);
+  const spot = box.querySelector('.tour-spot');
+  const tip = box.querySelector('.tour-tip');
+  let at = visibleOne('#hq') ? '#/' : null; // the page we're on
+  let i = 0;
+  let els = [];
+  let glowing = null;
+  let ring = null;
+  const counted = steps.filter((s) => !s.offer && !s.center).length;
+
+  const place = () => {
+    const step = steps[i];
+    els = step.center ? [] : [].concat(step.target).map((t) => visibleOne(t)).filter(Boolean);
+    box.classList.toggle('center', !els.length);
+    if (!els.length) { ring = null; tip.removeAttribute('style'); tip.className = 'tour-tip bubble'; return; }
+    const rs = els.map((e) => e.getBoundingClientRect());
+    const pad = 6;
+    let top = Math.min(...rs.map((r) => r.top)) - pad;
+    let bottom = Math.max(...rs.map((r) => r.bottom)) + pad;
+    const left = Math.min(...rs.map((r) => r.left)) - pad;
+    const right = Math.max(...rs.map((r) => r.right)) + pad;
+    top = Math.max(top, 4);
+    bottom = Math.min(bottom, innerHeight - 4);
+    ring = { top, bottom, left, right };
+    Object.assign(spot.style, { top: top + 'px', left: left + 'px', width: right - left + 'px', height: Math.max(bottom - top, 0) + 'px' });
+    positionBubble(tip, { top, bottom, left, right }, true);
+  };
+
+  const overlapping = () => {
+    if (box.classList.contains('center') || !ring) return false;
+    const sr = ring; // the ring slides between steps, so use where it's going, not where it is
+    const tr = tip.getBoundingClientRect();
+    return tr.bottom > sr.top + 1 && tr.top < sr.bottom - 1 && tr.right > sr.left + 1 && tr.left < sr.right - 1;
+  };
+  const show = async () => {
+    const step = steps[i];
+    if (step.route !== at) {
+      location.hash = step.route;
+      at = step.route;
+      box.classList.add('moving');
+      await wait(60);
+      for (let t = 0; t < 60 && !visibleOne(step.ready); t++) await wait(80);
+      box.classList.remove('moving');
+    }
+    if (step.skip && step.skip()) return go(dir);
+    if (glowing) glowing.classList.remove('glow');
+    glowing = step.glow ? visibleOne(step.glow) : null;
+    if (glowing) { glowing.classList.add('glow'); markSeen(tipKey()); }
+    const el = step.center ? null : visibleOne([].concat(step.target)[0]);
+    if (el && !el.closest('.nav')) el.scrollIntoView({ block: 'center' });
+    const n = steps.slice(0, i + 1).filter((s) => !s.offer && !s.center).length;
+    box.querySelector('#tourCount').textContent = step.offer || step.center ? '' : `${n} of ${counted}`;
+    box.querySelector('#tourTitle').textContent = step.title;
+    box.querySelector('#tourText').textContent = step.text;
+    const btns = box.querySelector('#tourBtns');
+    btns.innerHTML = step.offer
+      ? '<button class="btn" type="button" data-t="next">Take the tour</button><button class="btn secondary" type="button" data-t="end">No thanks</button>'
+      : step.last
+        ? '<button class="btn" type="button" data-t="end">Done</button>'
+        : `<button class="link-btn" type="button" data-t="end">Skip tour</button><span class="grow"></span>
+           ${i > (steps[0].offer ? 1 : 0) ? '<button class="btn secondary small" type="button" data-t="back">Back</button>' : ''}
+           <button class="btn small" type="button" data-t="next">Next</button>`;
+    tip.querySelector('.tour-foot')?.remove();
+    if (step.offer) tip.insertAdjacentHTML('beforeend', '<p class="fine tour-foot">You can take it anytime from the You tab.</p>');
+    requestAnimationFrame(() => {
+      place();
+      // Short screen and a tall item: scroll it up under the header so the bubble fits below.
+      if (el && !el.closest('.nav') && overlapping()) {
+        el.style.scrollMarginTop = ($('.topbar') ? $('.topbar').offsetHeight : 0) + 12 + 'px';
+        el.scrollIntoView({ block: 'start' });
+        place();
+      }
+      btns.querySelector('[data-t="next"], [data-t="end"]').focus({ preventScroll: true });
+    });
+  };
+  let dir = 1;
+  const go = (d) => {
+    dir = d;
+    i += d;
+    if (i < 0) i = 0;
+    if (i >= steps.length) return end();
+    return show();
+  };
+  const end = () => {
+    if (glowing) glowing.classList.remove('glow');
+    removeEventListener('resize', place);
+    removeEventListener('scroll', place, true);
+    document.removeEventListener('keydown', onKey, true);
+    box.remove();
+    tour = null;
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); end(); }
+    else if (e.key === 'ArrowRight' && !steps[i].offer && !steps[i].last) go(1);
+    else if (e.key === 'ArrowLeft' && i > (steps[0].offer ? 1 : 0)) go(-1);
+    else if (e.key === 'Tab') { // keep focus inside the tour box
+      const f = [...tip.querySelectorAll('button')];
+      const k = f.indexOf(document.activeElement);
+      if (e.shiftKey ? k <= 0 : k === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+    }
+  };
+  tip.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-t]');
+    if (!b) return;
+    if (b.dataset.t === 'next') go(1);
+    else if (b.dataset.t === 'back') go(-1);
+    else end();
+  });
+  addEventListener('resize', place);
+  addEventListener('scroll', place, true);
+  document.addEventListener('keydown', onKey, true);
+  tour = { end };
+  show();
+}
+
+// Put a speech bubble above or below a box (in screen coordinates), with its arrow pointing at it.
+function positionBubble(b, r, fixed) {
+  const w = Math.min(340, innerWidth - 24);
+  b.style.width = w + 'px';
+  const h = b.offsetHeight;
+  const gap = 12;
+  const fitsBelow = innerHeight - r.bottom - gap - 8 >= h;
+  const fitsAbove = r.top - gap - 8 >= h;
+  // No room above or below: sit beside it if there's room there.
+  if (!fitsBelow && !fitsAbove && (innerWidth - r.right - gap - 12 >= w || r.left - gap - 12 >= w)) {
+    const right = innerWidth - r.right - gap - 12 >= w;
+    const top = Math.max(8, Math.min((r.top + r.bottom) / 2 - h / 2, innerHeight - h - 8));
+    b.classList.remove('below', 'above');
+    b.classList.add('side');
+    b.style.left = (right ? r.right + gap : r.left - gap - w) + (fixed ? 0 : scrollX) + 'px';
+    b.style.top = top + (fixed ? 0 : scrollY) + 'px';
+    return;
+  }
+  b.classList.remove('side');
+  const below = fitsBelow || (!fitsAbove && r.top < innerHeight / 2);
+  let top = below ? r.bottom + gap : r.top - gap - h;
+  top = Math.max(8, Math.min(top, innerHeight - h - 8));
+  const mid = (r.left + r.right) / 2;
+  const left = Math.max(12, Math.min(mid - w / 2, innerWidth - w - 12));
+  b.classList.toggle('below', below);
+  b.classList.toggle('above', !below);
+  b.style.left = left + (fixed ? 0 : scrollX) + 'px';
+  b.style.top = top + (fixed ? 0 : scrollY) + 'px';
+  b.style.setProperty('--ax', Math.max(18, Math.min(mid - left, w - 18)) + 'px');
+}
+
+// Offered once per person on each device, the first time the home page opens.
+function maybeOfferTour() {
+  if (tour || seen(tourKey()) || $('#modalRoot').children.length) return;
+  setTimeout(() => { if (visibleOne('#hq') && !tour && !seen(tourKey())) startTour({ offer: true }); }, 400);
+}
+
+// For anyone who skipped the tour: point out ⋯ the first time they open a recipe.
+function maybeMoreTip() {
+  if (tour || seen(tipKey())) return;
+  const btn = $('#moreBtn');
+  if (!btn) return;
+  markSeen(tipKey());
+  const b = document.createElement('div');
+  b.className = 'tip-bubble bubble';
+  b.setAttribute('role', 'status');
+  b.innerHTML = '<p><strong>More options are here.</strong> Tap ⋯ for Add to meal plan, Made it, Text it, Save as PDF and Edit.</p><button class="btn small" type="button">Got it</button>';
+  document.body.appendChild(b);
+  btn.classList.add('glow');
+  const place = () => {
+    const now = $('#moreBtn');
+    if (!now) return done();
+    const r = now.getBoundingClientRect();
+    positionBubble(b, { top: r.top - 4, bottom: r.bottom + 4, left: r.left, right: r.right }, false);
+  };
+  const done = () => {
+    b.remove();
+    $$('.glow').forEach((x) => x.classList.remove('glow'));
+    removeEventListener('resize', place);
+    removeEventListener('hashchange', done);
+    document.removeEventListener('click', onDoc, true);
+  };
+  const onDoc = (e) => { if (e.target.closest('#moreBtn') || e.target.closest('.tip-bubble button')) done(); };
+  b.querySelector('button').addEventListener('click', done);
+  addEventListener('resize', place);
+  addEventListener('hashchange', done);
+  document.addEventListener('click', onDoc, true);
+  place();
 }
 
 /* dates for meal plans (weeks start Monday, in your own time zone) */
@@ -969,6 +1219,7 @@ const MENU_ICONS = {
   cart: icon('<path d="M3 4h2.2l2.3 10.5h10.3L20 7.5H6.4"/><circle cx="9" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/>'),
   pot: icon('<path d="M4 10h16v4a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M2 10h20M10 4.5c0 1.5-1 1.5-1 3M15 4.5c0 1.5-1 1.5-1 3"/>'),
 };
+const MORE_ICON = '<svg class="more" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>';
 const HEART = '<svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.8-4.7-7.8-10.6A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.8 2.5c0 5.9-7.8 10.6-7.8 10.6z"/></svg>';
 const SEARCH_ICON = '<svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 
@@ -1057,7 +1308,7 @@ async function viewHome() {
       <div class="sec-head"><h2>My favorites</h2>${myList.length ? `<a href="#/mine">See all${myList.length > 8 ? ' ' + myList.length : ''}</a>` : ''}</div>
       ${favs.collections.length ? `<div class="chips coll-chips">${favs.collections.map((c) => `<a class="chip" href="#/mine/${encodeURIComponent(c.name)}">${esc(c.name)} <span class="count">${c.slugs.filter((x) => bySlug.has(x)).length}</span></a>`).join('')}</div>` : ''}
       ${myList.length ? `<div class="mini-row">${myList.slice(0, 8).map((r) => miniCard(r)).join('')}</div>`
-        : `<p class="home-empty">Tap <strong>${HEART} Favorite</strong> on any recipe to keep it here.</p>`}
+        : `<p class="home-empty">Tap the <strong>${HEART}</strong> on any recipe to keep it here.</p>`}
     </section>
     ${familyRow()}
     ${recent.length ? `<section class="home-sec" aria-label="Recently viewed">
@@ -1090,6 +1341,7 @@ async function viewHome() {
   const typed = debounce(draw, 120);
   $('#hq').addEventListener('input', (e) => { homeQ = e.target.value; typed(); });
   $('#hClear').addEventListener('click', () => { homeQ = ''; $('#hq').value = ''; draw(); $('#hq').focus(); });
+  if (!homeQ.trim()) maybeOfferTour();
 }
 
 // My favorites, A to Z, with your collections along the top.
@@ -1247,27 +1499,50 @@ async function viewRecipe(slug) {
   const diet = dietLabels(r.ingredients.map((i) => i.text), r.servings, r.type || 'Main dish', nutrition);
   let calories = loadCalories();
   const madeToday = () => !!madeLog && madeLog.some((e) => e.u === me.username && e.d === ymd(new Date()));
-  // "Made 3 times · last on Nov 20 by Mom" and "In Thanksgiving, Lunches · Change"
-  const statusHTML = () => {
-    const out = [];
+  let nutriOpen = false;
+  const markMade = async (on) => {
+    try {
+      madeLog = (await api('POST', 'made/' + r.slug, { date: ymd(new Date()), on })).entries;
+      toast(on ? 'Marked as made today.' : "Took off today's Made it.");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  // Everything that isn't cooking lives behind the ⋯ button, so the page opens on the recipe.
+  const moreSheet = () => {
+    let madeLine = '';
     if (madeLog && madeLog.length) {
       const last = madeLog[madeLog.length - 1];
-      const who = last.u === me.username ? 'you' : esc(last.n || last.u);
-      const when = last.d === ymd(new Date()) ? 'today' : `on ${esc(niceDate(last.d))}`;
-      out.push(`<p>${CHECK_ICON}<span>Made ${madeLog.length === 1 ? 'once' : madeLog.length + ' times'} · last ${when} by ${who}</span></p>`);
+      const who = last.u === me.username ? 'you' : last.n || last.u;
+      const when = last.d === ymd(new Date()) ? 'today' : `on ${niceDate(last.d)}`;
+      madeLine = `Made ${madeLog.length === 1 ? 'once' : madeLog.length + ' times'} · last ${when} by ${who}`;
     }
-    if (isFav) {
-      const names = collectionsWith(favCache || NO_FAVS, r.slug);
-      out.push(`<p>${HEART}<span>${names.length ? `In ${names.map(esc).join(', ')} · ` : 'A favorite · '}<button type="button" class="link-btn" id="collBtn">${names.length ? 'Change collections' : 'Add to a collection'}</button></span></p>`);
-    }
-    return out.join('');
-  };
-  const drawStatus = () => {
-    const box = $('#heroStatus');
-    if (!box) return;
-    box.innerHTML = statusHTML();
-    const cb = $('#collBtn');
-    if (cb) cb.addEventListener('click', () => collectionsModal(r, drawStatus));
+    const colls = isFav ? collectionsWith(favCache || NO_FAVS, r.slug) : [];
+    const from = [`Added by ${r.addedBy === me.username ? 'you' : r.addedByName || r.addedBy}`, r.type || 'Main dish'];
+    openModal({
+      title: r.title,
+      body: `<div class="sheet-list">
+          <button class="btn secondary" type="button" data-do="plan">Add to meal plan</button>
+          ${madeLog ? `<button class="btn secondary" type="button" data-do="made">${madeToday() ? 'Undo Made it today' : 'Made it today'}${madeLine ? `<small>${esc(madeLine)}</small>` : ''}</button>` : ''}
+          <button class="btn secondary" type="button" data-do="share">${IS_PHONE ? 'Text it' : 'Share'}</button>
+          <button class="btn secondary" type="button" data-do="pdf">Save as PDF</button>
+          ${isFav ? `<button class="btn secondary" type="button" data-do="coll">${colls.length ? 'Change collections' : 'Add to a collection'}${colls.length ? `<small>In ${esc(colls.join(', '))}</small>` : ''}</button>` : ''}
+          ${canEdit(r) ? `<a class="btn secondary" href="#/edit/${esc(r.slug)}" data-do="edit">Edit recipe</a>` : ''}
+        </div>
+        <p class="fine">${from.map(esc).join(' · ')}${safeUrl(r.source) ? ` · <a href="${esc(r.source)}" target="_blank" rel="noopener noreferrer">${esc(r.site || 'Original recipe')}</a>` : ''}</p>`,
+      actions: [{ label: 'Close', kind: 'secondary' }],
+      onOpen: (body, close) => {
+        $$('[data-do]', body).forEach((b) => b.addEventListener('click', () => {
+          const what = b.dataset.do;
+          close();
+          if (what === 'plan') addToPlanModal(r);
+          else if (what === 'made') markMade(!madeToday());
+          else if (what === 'share') shareRecipe(r);
+          else if (what === 'pdf') { fitPrintCard(); window.print(); }
+          else if (what === 'coll') collectionsModal(r, () => {});
+        }));
+      },
+    });
   };
   const timerLabel = (k) => `Step ${k + 1} · ${r.title}`;
 
@@ -1275,48 +1550,44 @@ async function viewRecipe(slug) {
     const cooking = cookStep >= 0;
     const servings = r.servings ? Math.round(r.servings * factor * 10) / 10 : null;
     const img = safeUrl(r.image);
-    const facts = [r.type || 'Main dish', minutes(r.totalMinutes), r.servings ? `Serves ${r.servings}` : r.yieldText, `Added by ${r.addedBy === me.username ? 'you' : r.addedByName || r.addedBy}`].filter(Boolean);
-    const calFact = nutrition.perServing.kcal >= 5 ? ` · <button type="button" class="link-btn" id="toNutri">About ${Math.round(nutrition.perServing.kcal / 10) * 10} calories${r.servings ? ' a serving' : ''}</button>` : '';
+    const facts = [minutes(r.totalMinutes), r.servings ? `Serves ${r.servings}` : r.yieldText].filter(Boolean);
+    const calFact = nutrition.perServing.kcal >= 5 ? `<button type="button" class="link-btn" id="toNutri">${Math.round(nutrition.perServing.kcal / 10) * 10} cal${r.servings ? ' a serving' : ''}</button>` : '';
     let stepNo = 0;
     view.innerHTML = `
       ${backTo ? `<a class="back" href="#/r/${esc(backTo.slug)}">← Back to ${esc(backTo.title)}</a>` : `<a class="back" href="${esc(recipeBack)}">← ${esc(backLabel(recipeBack))}</a>`}
       <header class="recipe-hero with-image">
         <div class="hero-text">
-          <div class="badges">${glutenBadge(r)}${diet.map((d) => `<span class="badge diet">${esc(d)}</span>`).join('')}${(r.tags || []).map((t) => `<span class="badge">${esc(t)}</span>`).join('')}</div>
+          <div class="badges">${glutenBadge(r)}${diet.map((d) => `<span class="badge diet">${esc(d)}</span>`).join('')}</div>
           <h1>${esc(r.title)}</h1>
           <p class="print-only print-meta">${[servings ? `Serves ${servings}` : r.yieldText, minutes(r.totalMinutes)].filter(Boolean).map(esc).join(' · ')}</p>
-          <p class="hero-meta">${facts.map(esc).join(' · ')}${safeUrl(r.source) ? ` · <a href="${esc(r.source)}" target="_blank" rel="noopener noreferrer">${esc(r.site || 'Original recipe')}</a>` : ''}${calFact}</p>
+          <p class="hero-meta">${[...facts.map(esc), calFact].filter(Boolean).join(' · ')}</p>
           <div class="actions">
-            <button class="btn peach" type="button" id="cook">${cooking ? 'Stop cooking mode' : 'Start cooking mode'}</button>
-            <button class="btn secondary icon-btn fav-btn" type="button" id="favBtn" aria-pressed="${isFav}">${HEART}<span>${isFav ? 'Favorited' : 'Favorite'}</span></button>
-            ${madeLog ? `<button class="btn secondary icon-btn made-btn" type="button" id="madeBtn" aria-pressed="${madeToday()}">${CHECK_ICON}<span>${madeToday() ? 'Made today' : 'Made it'}</span></button>` : ''}
-            <button class="btn secondary" type="button" id="toPlan">Add to meal plan</button>
-            <button class="btn secondary" type="button" id="share">${IS_PHONE ? 'Text it' : 'Share'}</button>
-            <button class="btn secondary" type="button" id="print">Save as PDF</button>
-            ${canEdit(r) ? '<a class="btn secondary" href="#/edit/' + esc(r.slug) + '">Edit</a>' : ''}
+            <button class="btn peach" type="button" id="cook">${cooking ? 'Stop cooking' : 'Start cooking'}</button>
+            <button class="btn secondary round-btn fav-btn" type="button" id="favBtn" aria-pressed="${isFav}" aria-label="Favorite" title="Favorite">${HEART}</button>
+            <button class="btn secondary round-btn" type="button" id="moreBtn" aria-haspopup="dialog" aria-label="More: meal plan, made it, share, PDF${canEdit(r) ? ', edit' : ''}" title="More">${MORE_ICON}</button>
           </div>
-          <div class="hero-status no-print" id="heroStatus" aria-live="polite">${statusHTML()}</div>
         </div>
-        <div class="hero-img">${coverArt(r)}${img ? `<img class="photo" src="${esc(img)}" alt="" referrerpolicy="no-referrer">${photoLabel(r)}` : ''}</div>
+        <div class="hero-img ${img ? '' : 'no-photo'}">${coverArt(r)}${img ? `<img class="photo" src="${esc(img)}" alt="" referrerpolicy="no-referrer">${photoLabel(r)}` : ''}</div>
       </header>
-      ${hasGf || hasDf ? `<div class="hint no-print swap-bar" style="margin-bottom:18px">
-          <span><strong>Swaps:</strong> ${[hasGf ? 'has gluten (' + esc(glutenFlags(r.ingredients.map((i) => i.text)).join(', ')) + ')' : '', hasDf ? 'has dairy (' + esc(dairyFlags(r.ingredients.map((i) => i.text)).join(', ')) + ')' : ''].filter(Boolean).join(' and ')}. Turn on swaps to see what to use instead.</span>
-          <span class="chips" style="margin:0">
-            ${hasGf ? `<button type="button" class="chip" id="swGf" aria-pressed="${swapPrefs.gf}">Show GF swaps</button>` : ''}
-            ${hasDf ? `<button type="button" class="chip" id="swDf" aria-pressed="${swapPrefs.df}">Show DF swaps</button>` : ''}</span></div>`
-        : r.gluten !== 'gf' ? '<div class="hint warn no-print" style="margin-bottom:18px"><strong>Check for gluten:</strong> marked as needing a gluten-free swap.</div>' : ''}
       ${r.description ? `<p class="lede">${esc(r.description)}</p>` : ''}
-      ${makeFirst.length ? `<div class="make-first"><strong>Make first:</strong> this recipe uses ${makeFirst.map((x) => `<a class="prep-link" href="#/r/${esc(x.slug)}" data-from-slug="${esc(r.slug)}" data-from-title="${esc(r.title)}">${esc(x.title)}</a>${x.totalMinutes ? ` <span class="muted">(${esc(minutes(x.totalMinutes))})</span>` : ''}`).join(', ')}. Tap to open it. You'll get a button back to this recipe.</div>` : ''}
+      ${makeFirst.length ? `<div class="make-first"><strong>Make first:</strong> ${makeFirst.map((x) => `<a class="prep-link" href="#/r/${esc(x.slug)}" data-from-slug="${esc(r.slug)}" data-from-title="${esc(r.title)}">${esc(x.title)}</a>${x.totalMinutes ? ` <span class="muted">(${esc(minutes(x.totalMinutes))})</span>` : ''}`).join(', ')}</div>` : ''}
       <div class="cols ${cooking ? 'cook-on' : ''}">
         <section class="panel ing-panel">
-          <h2>Ingredients</h2>
-          <div class="scaler"><span class="label">${servings ? 'Servings' : 'Batch size'}</span>
-            <button type="button" id="less" aria-label="Make less">−</button>
-            <output aria-live="polite">${servings ? esc(String(servings)) : '×' + esc(formatQty(factor))}</output>
-            <button type="button" id="more" aria-label="Make more">+</button></div>
-          <div class="unit-switch no-print" role="group" aria-label="Measurements">
-            <button type="button" data-units="us" aria-pressed="${units === 'us'}">Cups</button>
-            <button type="button" data-units="metric" aria-pressed="${units === 'metric'}">Grams</button></div>
+          <div class="ing-head">
+            <h2>Ingredients</h2>
+            <div class="unit-switch no-print" role="group" aria-label="Measurements">
+              <button type="button" data-units="us" aria-pressed="${units === 'us'}">Cups</button>
+              <button type="button" data-units="metric" aria-pressed="${units === 'metric'}">Grams</button></div>
+          </div>
+          <div class="ing-tools">
+            <div class="scaler">
+              <button type="button" id="less" aria-label="Make less">−</button>
+              <output aria-live="polite">${servings ? 'Serves ' + esc(String(servings)) : 'Batch ×' + esc(formatQty(factor))}</output>
+              <button type="button" id="more" aria-label="Make more">+</button></div>
+          </div>
+          ${hasGf || hasDf ? `<div class="swap-row no-print"><span class="muted">Show swaps</span>
+            ${hasGf ? `<button type="button" class="chip" id="swGf" aria-pressed="${swapPrefs.gf}">Gluten-free</button>` : ''}
+            ${hasDf ? `<button type="button" class="chip" id="swDf" aria-pressed="${swapPrefs.df}">Dairy-free</button>` : ''}</div>` : ''}
           ${r.ingredients.map((ing, k) => {
             const mine = swaps.filter((s) => s.index === k && swapPrefs[s.diet]);
             const shown = (units === 'metric' && metricText(ing.text, factor)) || scaleIngredient(ing, factor);
@@ -1339,7 +1610,7 @@ async function viewRecipe(slug) {
           </div>` : ''}
         </section>
       </div>
-      ${nutritionPanel(r, nutrition, calories, diet)}`;
+      ${nutritionPanel(r, nutrition, calories, diet, { open: nutriOpen })}`;
     fixBrokenImages(view);
     const calPick = $('#calPick');
     if (calPick) calPick.addEventListener('change', () => {
@@ -1348,7 +1619,8 @@ async function viewRecipe(slug) {
       $('#calPick').focus();
     });
     const toNutri = $('#toNutri');
-    if (toNutri) toNutri.addEventListener('click', () => $('#nutrition').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    if (toNutri) toNutri.addEventListener('click', () => { nutriOpen = true; $('#nutrition').open = true; $('#nutrition').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    $('#nutrition').addEventListener('toggle', () => { nutriOpen = $('#nutrition').open; });
 
     $$('.ing input').forEach((c, k) => c.addEventListener('change', () => { c.checked ? checked.add(k) : checked.delete(k); }));
     const swGf = $('#swGf');
@@ -1386,22 +1658,32 @@ async function viewRecipe(slug) {
     if (cooking) {
       $('#prev').addEventListener('click', () => { cookStep--; draw(); $('.step.current').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
       $('#next').addEventListener('click', () => {
-        if (cookStep === r.steps.length - 1) { cookStep = -1; keepAwake(false); toast('Enjoy!'); } else cookStep++;
+        if (cookStep === r.steps.length - 1) {
+          cookStep = -1;
+          keepAwake(false);
+          draw();
+          if (madeLog && !madeToday()) {
+            openModal({ title: 'Enjoy!', body: '<p>Mark it as made today?</p>', actions: [
+              { label: 'Made it', onClick: (close) => { close(); markMade(true); } },
+              { label: 'Not now', kind: 'secondary' }] });
+          } else toast('Enjoy!');
+          return;
+        }
+        cookStep++;
         draw();
         const cur = $('.step.current');
         if (cur) cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
       });
     }
-    $('#print').addEventListener('click', () => { fitPrintCard(); window.print(); });
+    $('#moreBtn').addEventListener('click', moreSheet);
     // The one-page PDF version, ready for "Save as PDF".
     view.insertAdjacentHTML('beforeend', printCard(r, { factor, units, nutrition, servings }));
     document.body.classList.add('recipe-print');
     fitPrintCard();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitPrintCard);
-    drawStatus();
     $('#favBtn').addEventListener('click', async () => {
       const btn = $('#favBtn');
-      const show = () => { btn.setAttribute('aria-pressed', isFav); btn.lastElementChild.textContent = isFav ? 'Favorited' : 'Favorite'; };
+      const show = () => btn.setAttribute('aria-pressed', isFav);
       isFav = !isFav;
       show();
       btn.disabled = true;
@@ -1414,29 +1696,11 @@ async function viewRecipe(slug) {
         toast(e.message);
       } finally {
         btn.disabled = false;
-        drawStatus();
       }
     });
-    const madeBtn = $('#madeBtn');
-    if (madeBtn) madeBtn.addEventListener('click', async () => {
-      const on = !madeToday();
-      madeBtn.disabled = true;
-      try {
-        madeLog = (await api('POST', 'made/' + r.slug, { date: ymd(new Date()), on })).entries;
-        toast(on ? 'Marked as made today.' : "Took off today's Made it.");
-      } catch (e) {
-        toast(e.message);
-      } finally {
-        madeBtn.disabled = false;
-        madeBtn.setAttribute('aria-pressed', madeToday());
-        madeBtn.lastElementChild.textContent = madeToday() ? 'Made today' : 'Made it';
-        drawStatus();
-      }
-    });
-    $('#share').addEventListener('click', () => shareRecipe(r));
-    $('#toPlan').addEventListener('click', () => addToPlanModal(r));
   };
   draw();
+  maybeMoreTip();
 }
 
 // A recipe's permanent address. Only people with a login can open it; anyone who isn't
@@ -2578,6 +2842,11 @@ async function viewYou() {
 
     <section class="panel"><h2>Home Screen</h2><div id="hsBox">${homeScreenSteps()}</div></section>
 
+    <section class="panel"><h2>Tour</h2>
+      <p>A one-minute look around the home page and a recipe.</p>
+      <div class="row"><button class="btn" type="button" id="takeTour">Take the tour</button></div>
+    </section>
+
     <section class="panel"><h2>Your settings</h2>
       <p class="muted">Saved on this device.</p>
       <div class="setting"><span class="label">Measurements</span>
@@ -2616,6 +2885,7 @@ async function viewYou() {
   </div>`;
 
   bindInstall($('#hsBox'), () => { $('#hsBox').innerHTML = '<p>Added. 🎉</p>'; });
+  $('#takeTour').addEventListener('click', () => { homeQ = ''; startTour(); });
   $$('[data-units]').forEach((b) => b.addEventListener('click', () => {
     units = b.dataset.units;
     writeMine('units', units);

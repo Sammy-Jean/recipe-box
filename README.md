@@ -78,31 +78,32 @@ The home page is a search box and a short menu: **Add a recipe**, **Browse recip
 
 | To... | Do this |
 |---|---|
+| Take the tour | The first time someone opens the home page, it asks "Want a quick tour?" The tour points out search, the shortcuts, favorites, the menu, then opens a recipe and shows Start cooking, the heart, the **⋯** button, servings and grams, timers and nutrition. Take it again anytime: **You → Take the tour**. People who skip it get a one-time tip pointing at **⋯** the first time they open a recipe. |
 | Find something easy or kid-friendly | **Browse recipes → Show**: Easy (30 minutes or less, 10 ingredients or fewer), Kid-friendly, or both. Kid-friendly is a best guess: no hot peppers, alcohol or strong flavors. Add the tag "Kid-friendly" to a recipe to always include it, or "Not for kids" to leave it out. |
 | Find a recipe | Type in the search box on the home page. Recipes with your words in the name come first. For diet, meal and cuisine filters, tap **Filter** under the results or **Browse recipes**. |
-| Keep a favorite | Open a recipe and tap **Favorite** (tap again to take it out). Everyone has their own favorites, and they follow you to any device. |
-| Sort favorites into collections | On a favorite, tap **Add to a collection** (or **Change collections**) and tick or start one, like "Thanksgiving" or "Quick lunches". Rename or delete them under **My favorites → Edit collections**. |
-| Mark that you cooked something | Tap **Made it** on the recipe. Everyone sees "Made 3 times · last on Nov 20 by Mom". Tap it again the same day to undo. |
+| Keep a favorite | Open a recipe and tap the **heart** (tap again to take it out). Everyone has their own favorites, and they follow you to any device. |
+| Sort favorites into collections | On a favorite, tap **⋯** then **Add to a collection** (or **Change collections**) and tick or start one, like "Thanksgiving" or "Quick lunches". Rename or delete them under **My favorites → Edit collections**. |
+| Mark that you cooked something | Tap **⋯** then **Made it today**, or tap **Made it** when you finish cooking mode. Everyone sees "Made 3 times · last on Nov 20 by Mom" in the ⋯ menu. To undo it the same day, tap **⋯ → Undo Made it today**. |
 | See what everyone likes | **Everyone's favorites** on the home page shows the recipes the most people favorited. **New this week** shows what was added in the last 7 days. |
 | Save a recipe from a website | **Add → From a link**, paste, check it over, **Save** |
 | Save one from TikTok, Instagram or Facebook | **Add → From a link** and paste the post's link. If the caption links to the recipe on a website, the full recipe (with photo) comes from there; otherwise the caption is sorted into ingredients and steps. TikTok works reliably. Instagram and Facebook sometimes don't share the caption: then copy it and use **Paste text**. Posts that only say "link in bio" can't be followed: open their profile link and paste that page's link instead. |
 | Save one from a text or an email (or any caption) | **Add → Paste text**. If the text links to a recipe website, you'll get a **Get it from…** button for the full version. Copy the caption or message, paste it, tap **Sort it into a recipe**, check the boxes, **Save**. You can paste the post's link too, so you can find the video again. |
 | Save lots at once | **Add → Lots of links**, paste one per line |
 | Import a spreadsheet | **Add → Spreadsheet**, download the template, fill it in, save as CSV, upload |
-| See swaps | Open a recipe and tap **Show GF swaps** or **Show DF swaps** |
-| Grams instead of cups | Tap **Grams** above the ingredients. Cups and pounds become grams (ml for liquids), spoons stay as they are, and oven temperatures switch to °C. The site remembers your choice. |
+| See swaps | Under **Ingredients**, tap **Gluten-free** or **Dairy-free** next to "Show swaps" |
+| Grams instead of cups | Tap **Grams** next to the Ingredients heading. Cups and pounds become grams (ml for liquids), spoons stay as they are, and oven temperatures switch to °C. The site remembers your choice. |
 | Time something | Tap any time in a step, like **⏱ 25 minutes**. The timer stays on screen while you move around the site, and beeps (and buzzes on Android) when it's done. Keep the screen on with cooking mode. |
-| See nutrition and MyPlate | Open a recipe and scroll to **Nutrition**, or tap the calories under the title. Pick your daily calories once and the site remembers it on that device. |
-| Plan meals | **Meal plan**, tap **+ Add** on a day. Use the arrows or the date box to change weeks. |
+| See nutrition and MyPlate | Tap the calories under the title, or open **Nutrition** at the bottom of the recipe (it shows calories, carbs, protein and fat until you open it). Pick your daily calories once and the site remembers it on that device. |
+| Plan meals | **Meal plan**, tap **+ Add** on a day, or on a recipe tap **⋯ → Add to meal plan**. Use the arrows or the date box to change weeks. |
 | Move a meal | Tap **Move** on the meal and pick the day (this week or next). |
 | Reuse a week | **Meal plan → Menus**. Save this week as a menu ("Taco week"), or add a saved menu, or the week before, to any week. |
 | Shop | The shopping list under the plan updates by itself. Tap **Text list** to send it to your phone. |
 | Pick by meal on "What can I make?" | Use **Meal** (Breakfast, Dinner, Lunch, Snacks), **Show** (Easy, Kid-friendly) and **Diet** above the matches. |
 | Use it with no signal | Open the site once with a connection. After that, your meal plan, shopping list and any recipe you've opened still open with no signal, and a strip at the top says you're offline. Checkmarks you make offline are kept on the phone and saved when the signal comes back. Adding or changing recipes needs a connection. |
 | Put it on your home screen | Phones show a one-time card on the home page with the taps (and a real **Install** button on Android). It's also under **You → Home Screen** any time. |
-| Text a recipe | Open it and tap **Text it** (on a computer: **Share**, then **Copy link** or **Email it**) |
-| Save a PDF | **Save as PDF** on any recipe, then choose "Save as PDF" in the print window. You get one styled page: title, quick facts (time, serves, oven, calories), what you need and the steps, shrunk to fit. It follows your servings and Cups/Grams choice. |
-| Delete a recipe | **Edit**, then **Delete recipe** at the bottom |
+| Text a recipe | Open it, tap **⋯**, then **Text it** (on a computer: **Share**, then **Copy link** or **Email it**) |
+| Save a PDF | **⋯ → Save as PDF** on any recipe, then choose "Save as PDF" in the print window. You get one styled page: title, quick facts (time, serves, oven, calories), what you need and the steps, shrunk to fit. It follows your servings and Cups/Grams choice. |
+| Delete a recipe | **⋯ → Edit recipe**, then **Delete recipe** at the bottom |
 | Add a friend | **You → Invite someone**. Text or email them the link; they pick their own username and password. Links work once, for 14 days. (Or **Set up a login for someone** to make it yourself.) |
 | Your settings | **You**: Cups or Grams, daily calories, which swaps to show, Home Screen help, log out |
 | Change your password | **You → Password**. The owner's password is `OWNER_PASSWORD` in Cloudflare: change it there and redeploy. |
