@@ -488,7 +488,64 @@ function homeScreenCard() {
     </section>`;
 }
 
-/* The tour: offered once on the home page, and anytime from You → Take the tour.
+/* Read aloud in cooking mode, with the phone's own voice (nothing is sent anywhere). */
+const CAN_SPEAK = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+let readAloud = (() => { try { return localStorage.getItem('readAloud') === '1'; } catch { return false; } })();
+const FRACTION_WORDS = { '1/2': 'a half', '1/4': 'a quarter', '3/4': 'three quarters', '1/3': 'a third', '2/3': 'two thirds', '1/8': 'an eighth' };
+const SPEAK_FIXES = [
+  [/½/g, ' 1/2'], [/⅓/g, ' 1/3'], [/⅔/g, ' 2/3'], [/¼/g, ' 1/4'], [/¾/g, ' 3/4'], [/⅛/g, ' 1/8'],
+  [/(\d)\s*°\s*F\b/g, '$1 degrees'], [/(\d)\s*°\s*C\b/g, '$1 degrees Celsius'], [/°/g, ' degrees'],
+  [/(\d)\s*[-–]\s*(\d)/g, '$1 to $2'], [/(\d)\s*(?:"|”|-inch\b)/g, '$1 inch'],
+  [/\btbsp\b(?!-)/gi, 'tablespoons'], [/\btsp\b(?!-)/gi, 'teaspoons'], [/\boz\b(?!-)/gi, 'ounces'],
+  [/\blbs?\b(?!-)/gi, 'pounds'], [/\bmins?\b(?!-)/gi, 'minutes'], [/\bhrs?\b(?!-)/gi, 'hours'],
+  [/(\d+)\s+(1\/2|1\/4|3\/4|1\/3|2\/3|1\/8)\b/g, (m, w, f) => `${w} and ${FRACTION_WORDS[f]}`],
+  [/(^|[^\d/])1\/2\s+(cup|teaspoon|tablespoon|pound|ounce|inch)/g, '$1half a $2'],
+  [/(^|[^\d/])(1\/2|1\/4|3\/4|1\/3|2\/3|1\/8)(?![\d/])/g, (m, pre, f) => pre + FRACTION_WORDS[f].replace(/^a half$/, 'half')],
+  [/\b1 (tablespoon|teaspoon|ounce|pound|minute|hour)s\b/g, '1 $1'],
+];
+function speakable(text) {
+  let t = String(text);
+  for (const [re, to] of SPEAK_FIXES) t = t.replace(re, to);
+  return t.replace(/\s+/g, ' ').trim();
+}
+function pickVoice() {
+  const voices = speechSynthesis.getVoices() || [];
+  const lang = (navigator.language || 'en-US').toLowerCase();
+  const mine = voices.filter((v) => v.lang && v.lang.toLowerCase().replace('_', '-') === lang);
+  const english = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('en'));
+  return mine.find((v) => v.default) || mine.find((v) => v.localService) || mine[0] || english.find((v) => v.localService) || english[0] || null;
+}
+function speak(text) {
+  if (!CAN_SPEAK) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(speakable(text));
+  const v = pickVoice();
+  if (v) { u.voice = v; u.lang = v.lang; } else u.lang = navigator.language || 'en-US';
+  u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
+function stopSpeaking() { if (CAN_SPEAK) speechSynthesis.cancel(); }
+if (CAN_SPEAK) addEventListener('hashchange', stopSpeaking);
+
+/* Light or dark. 'auto' follows the phone. Saved on this device; the pages also read it before
+   drawing anything (a line in each page's <head>), so there's no flash of the wrong colors. */
+const THEMES = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+function readTheme() { try { const t = localStorage.getItem('theme'); return t === 'light' || t === 'dark' ? t : 'auto'; } catch { return 'auto'; } }
+function applyTheme(t = readTheme()) {
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  // The phone's status bar matches the header.
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--green').trim() || '#1F3A2E');
+}
+function saveTheme(t) {
+  try { if (t === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch { /* storage off */ }
+  applyTheme(t);
+}
+applyTheme();
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme()); } catch { /* older Safari */ }
+
+/* The tour: offered once on the home page, and anytime from Settings → Take the tour.
    Each step dims the page and rings the thing it's talking about. */
 const tourKey = () => 'tour:' + (me ? me.username : '');
 const tipKey = () => 'moreTip:' + (me ? me.username : '');
@@ -515,15 +572,16 @@ function tourSteps(slug) {
     { route: home, ready: '.tiles', target: ['[aria-label="My favorites"] .sec-head', '[aria-label="My favorites"] .coll-chips, [aria-label="My favorites"] .home-empty, [aria-label="My favorites"] .mini'], title: 'Your favorites', text: 'Tap the heart on any recipe to keep it here. You can sort favorites into collections, like "Thanksgiving".' },
     { route: home, ready: '.tiles', target: 'a[data-nav="plan"]', title: 'Meal plan', text: 'Pick meals for each day. The shopping list adds itself up from your plan.' },
     { route: home, ready: '.tiles', target: '#navAdd', skip: () => !canAdd(), title: 'Add recipes', text: 'Paste a link from a recipe website, TikTok or Instagram, or paste a text or an email.' },
-    { route: home, ready: '.tiles', target: '#navYou', title: 'You', text: 'Your settings, your password and invites. You can take this tour again here.' },
+    { route: home, ready: '.tiles', target: '#navYou', title: 'Settings', text: 'Cups or grams, your password, inviting friends, and this tour again.' },
     { route: recipe, ready: '#cook', center: true, title: 'Now a recipe', text: "Here's what you'll find when you open one." },
-    { route: recipe, ready: '#cook', target: '#cook', title: 'Start cooking', text: 'Big steps, one at a time, and your screen stays on while you cook.' },
+    { route: recipe, ready: '#cook', target: '#cook', title: 'Start cooking', text: 'Big steps, one at a time, and your screen stays on while you cook. Tap Read aloud to hear each step.' },
     { route: recipe, ready: '#cook', target: '#favBtn', title: 'Favorite', text: 'Tap the heart to save it to My favorites.' },
     { route: recipe, ready: '#cook', target: '#moreBtn', glow: '#moreBtn', title: 'More options are here', text: 'Tap ⋯ for Add to meal plan, Made it, Text it, Save as PDF, collections and Edit.' },
-    { route: recipe, ready: '#cook', target: ['.ing-head', '.ing-tools'], title: 'Servings and grams', text: 'Tap − or + and every amount changes. Switch to Grams if you weigh things.' },
-    { route: recipe, ready: '#cook', target: '.steps-panel .tmr', skip: () => !visibleOne('.steps-panel .tmr'), title: 'Timers', text: 'Tap a time in a step to start a timer. It keeps going while you look around.' },
+    { route: recipe, ready: '#cook', target: '.recipe-tabs', phoneOnly: true, title: 'Ingredients and steps', text: 'Tap to switch between them. While you cook, Steps keeps your place, so you can check an amount and come right back.' },
+    { route: recipe, ready: '#cook', before: '#tabIng', target: ['.ing-head', '.ing-tools'], title: 'Servings and grams', text: 'Tap − or + and every amount changes. Switch to Grams if you weigh things.' },
+    { route: recipe, ready: '#cook', before: '#tabSteps', target: '.steps-panel .tmr', skip: () => !visibleOne('.steps-panel .tmr'), title: 'Timers', text: 'Tap a time in a step to start a timer. It keeps going while you look around.' },
     { route: recipe, ready: '#cook', target: '#nutrition', title: 'Nutrition', text: 'Calories, carbs, protein and fat, folded up at the bottom. Tap to see more.' },
-    { route: recipe, ready: '#cook', center: true, last: true, title: "That's the tour!", text: 'You can take it again anytime from the You tab. Enjoy cooking!' },
+    { route: recipe, ready: '#cook', center: true, last: true, title: "That's the tour!", text: 'You can take it again anytime from Settings. Enjoy cooking!' },
   ];
 }
 
@@ -535,7 +593,8 @@ async function startTour({ offer = false } = {}) {
   const have = new Set(recipes.map((r) => r.slug));
   const pick = favs.slugs.find((s) => have.has(s))
     || (recipes.find((r) => r.servings && r.totalMinutes && r.totalMinutes <= 60) || recipes[0] || {}).slug;
-  let steps = tourSteps(pick);
+  const phone = matchMedia('(max-width: 600px)').matches;
+  let steps = tourSteps(pick).filter((s) => phone || !s.phoneOnly);
   if (!pick) steps = steps.filter((s) => !s.route.startsWith('#/r/'));
   if (offer) {
     const first = String(me.name || me.username).trim().split(' ')[0];
@@ -555,7 +614,7 @@ async function startTour({ offer = false } = {}) {
   let els = [];
   let glowing = null;
   let ring = null;
-  const counted = steps.filter((s) => !s.offer && !s.center).length;
+  const numbered = (s) => !s.offer && !s.center && !s.skipped;
 
   const place = () => {
     const step = steps[i];
@@ -591,14 +650,15 @@ async function startTour({ offer = false } = {}) {
       for (let t = 0; t < 60 && !visibleOne(step.ready); t++) await wait(80);
       box.classList.remove('moving');
     }
-    if (step.skip && step.skip()) return go(dir);
+    if (step.before) { const b = visibleOne(step.before); if (b && b.getAttribute('aria-selected') !== 'true') b.click(); }
+    if (step.skip && step.skip()) { step.skipped = true; return go(dir); }
     if (glowing) glowing.classList.remove('glow');
     glowing = step.glow ? visibleOne(step.glow) : null;
     if (glowing) { glowing.classList.add('glow'); markSeen(tipKey()); }
     const el = step.center ? null : visibleOne([].concat(step.target)[0]);
     if (el && !el.closest('.nav')) el.scrollIntoView({ block: 'center' });
-    const n = steps.slice(0, i + 1).filter((s) => !s.offer && !s.center).length;
-    box.querySelector('#tourCount').textContent = step.offer || step.center ? '' : `${n} of ${counted}`;
+    const n = steps.slice(0, i + 1).filter(numbered).length;
+    box.querySelector('#tourCount').textContent = step.offer || step.center ? '' : `${n} of ${steps.filter(numbered).length}`;
     box.querySelector('#tourTitle').textContent = step.title;
     box.querySelector('#tourText').textContent = step.text;
     const btns = box.querySelector('#tourBtns');
@@ -610,7 +670,7 @@ async function startTour({ offer = false } = {}) {
            ${i > (steps[0].offer ? 1 : 0) ? '<button class="btn secondary small" type="button" data-t="back">Back</button>' : ''}
            <button class="btn small" type="button" data-t="next">Next</button>`;
     tip.querySelector('.tour-foot')?.remove();
-    if (step.offer) tip.insertAdjacentHTML('beforeend', '<p class="fine tour-foot">You can take it anytime from the You tab.</p>');
+    if (step.offer) tip.insertAdjacentHTML('beforeend', '<p class="fine tour-foot">You can take it anytime from Settings.</p>');
     requestAnimationFrame(() => {
       place();
       // Short screen and a tall item: scroll it up under the header so the bubble fits below.
@@ -732,6 +792,46 @@ function maybeMoreTip() {
   place();
 }
 
+/* Updates. A Home Screen app can stay open in the background for days, still running the
+   version it started with. When it comes back to the screen, check which version is live
+   (public/version.json, the same text as the ?v= on app.css) and switch to it. If you're in the
+   middle of something (cooking, a timer, a form), show an Update bar instead of reloading. */
+const RUNNING_VERSION = (() => {
+  try { return new URL(document.querySelector('link[rel="stylesheet"][href*="app.css"]').href).searchParams.get('v') || ''; } catch { return ''; }
+})();
+let lastUpdateCheck = 0;
+const busy = () => !!($('#timers .timer') || $('.cook-bar') || /^#\/(add|edit)/.test(location.hash) || $('#modalRoot').children.length || $('.tour'));
+async function checkForUpdate() {
+  if (!RUNNING_VERSION || !navigator.onLine || Date.now() - lastUpdateCheck < 60000) return;
+  lastUpdateCheck = Date.now();
+  try {
+    const res = await fetch('/version.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const live = (await res.json()).version;
+    if (!live || live === RUNNING_VERSION) return;
+    let tried = '';
+    try { tried = sessionStorage.getItem('updatedTo') || ''; } catch { /* storage off */ }
+    if (!busy() && tried !== live) {
+      try { sessionStorage.setItem('updatedTo', live); } catch { /* storage off */ }
+      location.reload();
+    } else showUpdateBar();
+  } catch { /* offline or a hiccup: try again next time */ }
+}
+function showUpdateBar() {
+  if ($('#updateBar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'updateBar';
+  bar.className = 'update-bar no-print';
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = '<span>A new version of Recipe Box is ready.</span><button class="btn small" type="button">Update</button>';
+  bar.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.appendChild(bar);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+addEventListener('pageshow', (e) => { if (e.persisted) checkForUpdate(); });
+setInterval(checkForUpdate, 30 * 60 * 1000);
+setTimeout(checkForUpdate, 5000);
+
 /* dates for meal plans (weeks start Monday, in your own time zone) */
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
@@ -794,7 +894,7 @@ const routes = [
 ];
 
 // Where a recipe's "Back" link goes: the page you opened it from.
-const BACK_LABELS = { '#/you': 'You', '#/': 'Home', '#/recipes': 'All recipes', '#/mine': 'My favorites', '#/plan': 'Meal plan', '#/shop': 'Shopping list', '#/day': 'Build my day', '#/kitchen': 'What can I make?' };
+const BACK_LABELS = { '#/you': 'Settings', '#/': 'Home', '#/recipes': 'All recipes', '#/mine': 'My favorites', '#/plan': 'Meal plan', '#/shop': 'Shopping list', '#/day': 'Build my day', '#/kitchen': 'What can I make?' };
 const backLabel = (h) => BACK_LABELS[h] || (h.startsWith('#/mine/') ? decodeURIComponent(h.slice(7)) : 'Home');
 let currentHash = '';
 let recipeBack = '#/';
@@ -1219,6 +1319,7 @@ const MENU_ICONS = {
   cart: icon('<path d="M3 4h2.2l2.3 10.5h10.3L20 7.5H6.4"/><circle cx="9" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/>'),
   pot: icon('<path d="M4 10h16v4a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M2 10h20M10 4.5c0 1.5-1 1.5-1 3M15 4.5c0 1.5-1 1.5-1 3"/>'),
 };
+const SPEAKER_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
 const MORE_ICON = '<svg class="more" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>';
 const HEART = '<svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.8-4.7-7.8-10.6A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.8 2.5c0 5.9-7.8 10.6-7.8 10.6z"/></svg>';
 const SEARCH_ICON = '<svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
@@ -1492,6 +1593,10 @@ async function viewRecipe(slug) {
   let factor = 1;
   let cookStep = -1;
   const checked = new Set();
+  // Phones show Ingredients or Steps, one at a time. Each keeps its own scroll spot,
+  // and in cooking mode Steps always comes back to the step you're on.
+  let tab = 'ing';
+  const tabScroll = { ing: null, steps: null };
   const swaps = suggestSwaps(r.ingredients.map((i) => i.text));
   const hasGf = swaps.some((s) => s.diet === 'gf');
   const hasDf = swaps.some((s) => s.diet === 'df');
@@ -1500,6 +1605,11 @@ async function viewRecipe(slug) {
   let calories = loadCalories();
   const madeToday = () => !!madeLog && madeLog.some((e) => e.u === me.username && e.d === ymd(new Date()));
   let nutriOpen = false;
+  const sayStep = () => {
+    if (!readAloud || cookStep < 0 || !r.steps[cookStep]) return;
+    const text = units === 'metric' ? metricTemps(r.steps[cookStep]) : r.steps[cookStep];
+    speak(`Step ${cookStep + 1}. ${text}`);
+  };
   const markMade = async (on) => {
     try {
       madeLog = (await api('POST', 'made/' + r.slug, { date: ymd(new Date()), on })).entries;
@@ -1551,6 +1661,7 @@ async function viewRecipe(slug) {
     const servings = r.servings ? Math.round(r.servings * factor * 10) / 10 : null;
     const img = safeUrl(r.image);
     const facts = [minutes(r.totalMinutes), r.servings ? `Serves ${r.servings}` : r.yieldText].filter(Boolean);
+    const stepTotal = r.steps.filter((x) => !(/:$/.test(x) && x.length < 60)).length;
     const calFact = nutrition.perServing.kcal >= 5 ? `<button type="button" class="link-btn" id="toNutri">${Math.round(nutrition.perServing.kcal / 10) * 10} cal${r.servings ? ' a serving' : ''}</button>` : '';
     let stepNo = 0;
     view.innerHTML = `
@@ -1571,8 +1682,13 @@ async function viewRecipe(slug) {
       </header>
       ${r.description ? `<p class="lede">${esc(r.description)}</p>` : ''}
       ${makeFirst.length ? `<div class="make-first"><strong>Make first:</strong> ${makeFirst.map((x) => `<a class="prep-link" href="#/r/${esc(x.slug)}" data-from-slug="${esc(r.slug)}" data-from-title="${esc(r.title)}">${esc(x.title)}</a>${x.totalMinutes ? ` <span class="muted">(${esc(minutes(x.totalMinutes))})</span>` : ''}`).join(', ')}</div>` : ''}
-      <div class="cols ${cooking ? 'cook-on' : ''}">
+      <div class="recipe-tabs-wrap no-print"><div class="recipe-tabs" role="tablist" aria-label="Ingredients or steps">
+        <button type="button" role="tab" id="tabIng" data-tab="ing" aria-selected="${tab === 'ing'}">Ingredients <span class="tab-n">${r.ingredients.length}</span></button>
+        <button type="button" role="tab" id="tabSteps" data-tab="steps" aria-selected="${tab === 'steps'}">Steps <span class="tab-n">${cooking ? `on ${cookStep + 1} of ${r.steps.length}` : stepTotal}</span></button>
+      </div></div>
+      <div class="cols ${cooking ? 'cook-on' : ''} show-${tab}">
         <section class="panel ing-panel">
+          ${cooking ? `<button type="button" class="back-to-step no-print" data-tab="steps">Back to step ${cookStep + 1} <span aria-hidden="true">→</span></button>` : ''}
           <div class="ing-head">
             <h2>Ingredients</h2>
             <div class="unit-switch no-print" role="group" aria-label="Measurements">
@@ -1599,7 +1715,8 @@ async function viewRecipe(slug) {
           <h2>Steps</h2>
           ${cooking ? `<div class="cook-bar"><span>Step ${cookStep + 1} of ${r.steps.length} · <span id="awakeNote">${wakeLock ? 'screen stays on' : 'keeping screen on…'}</span></span>
             <button class="btn small" type="button" id="prev" ${cookStep === 0 ? 'disabled' : ''}>Back</button>
-            <button class="btn small" type="button" id="next">${cookStep === r.steps.length - 1 ? 'Done' : 'Next step'}</button></div>` : ''}
+            <button class="btn small" type="button" id="next">${cookStep === r.steps.length - 1 ? 'Done' : 'Next step'}</button>
+            ${CAN_SPEAK ? `<button class="btn small read-btn" type="button" id="readBtn" aria-pressed="${readAloud}" title="Read each step out loud">${SPEAKER_ICON}<span>${readAloud ? 'Reading' : 'Read aloud'}</span></button>` : ''}</div>` : ''}
           ${r.steps.map((s, k) => (/:$/.test(s) && s.length < 60
             ? `<div class="step section">${esc(s)}</div>`
             : `<div class="step ${k === cookStep ? 'current' : ''}" data-step="${k}" role="button" tabindex="0"><span class="n">${++stepNo}</span><span>${addTimerButtons(linkRecipes(units === 'metric' ? metricTemps(s) : s, goesWith, r), timerLabel(stepNo - 1))}</span></div>`)).join('')}
@@ -1623,6 +1740,27 @@ async function viewRecipe(slug) {
     $('#nutrition').addEventListener('toggle', () => { nutriOpen = $('#nutrition').open; });
 
     $$('.ing input').forEach((c, k) => c.addEventListener('change', () => { c.checked ? checked.add(k) : checked.delete(k); }));
+    const showTab = (next) => {
+      if (next === tab) return;
+      tabScroll[tab] = window.scrollY;
+      tab = next;
+      const cols = $('.cols');
+      cols.classList.toggle('show-ing', tab === 'ing');
+      cols.classList.toggle('show-steps', tab === 'steps');
+      $$('.recipe-tabs [role="tab"]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+      const cur = $('.step.current');
+      const barH = $('.recipe-tabs-wrap').offsetHeight;
+      if (tab === 'steps' && cooking && cur) cur.scrollIntoView({ block: 'center' });
+      else if (tabScroll[tab] != null) window.scrollTo(0, tabScroll[tab]);
+      else if (cols.getBoundingClientRect().top < barH) window.scrollTo(0, window.scrollY + cols.getBoundingClientRect().top - barH - 8);
+    };
+    $$('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+    $$('.recipe-tabs [role="tab"]').forEach((b) => b.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      showTab(tab === 'ing' ? 'steps' : 'ing');
+      $(`.recipe-tabs [data-tab="${tab}"]`).focus();
+    }));
     const swGf = $('#swGf');
     if (swGf) swGf.addEventListener('click', () => { swapPrefs.gf = !swapPrefs.gf; saveSwapPrefs(); draw(); });
     const swDf = $('#swDf');
@@ -1636,7 +1774,15 @@ async function viewRecipe(slug) {
       factor = r.servings ? (Math.round(r.servings * factor) + 1) / r.servings : factor + 0.5;
       draw();
     });
-    $('#cook').addEventListener('click', () => { cookStep = cooking ? -1 : 0; keepAwake(cookStep >= 0); draw(); });
+    $('#cook').addEventListener('click', () => {
+      cookStep = cooking ? -1 : 0;
+      keepAwake(cookStep >= 0);
+      if (cookStep >= 0) { tab = 'steps'; tabScroll.steps = null; }
+      draw();
+      if (cookStep >= 0) sayStep(); else stopSpeaking();
+      const cur = $('.step.current');
+      if (cur) cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
     $$('[data-step]').forEach((b) => b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } }));
     $$('.tmr').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1652,15 +1798,25 @@ async function viewRecipe(slug) {
       cookStep = Number(b.dataset.step);
       keepAwake(true);
       draw();
+      sayStep();
       const cur = $('.step.current');
       if (cur) cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }));
     if (cooking) {
-      $('#prev').addEventListener('click', () => { cookStep--; draw(); $('.step.current').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+      $('#prev').addEventListener('click', () => { cookStep--; draw(); sayStep(); $('.step.current').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+      const readBtn = $('#readBtn');
+      if (readBtn) readBtn.addEventListener('click', () => {
+        readAloud = !readAloud;
+        try { localStorage.setItem('readAloud', readAloud ? '1' : '0'); } catch { /* storage off */ }
+        readBtn.setAttribute('aria-pressed', String(readAloud));
+        readBtn.lastElementChild.textContent = readAloud ? 'Reading' : 'Read aloud';
+        if (readAloud) sayStep(); else stopSpeaking();
+      });
       $('#next').addEventListener('click', () => {
         if (cookStep === r.steps.length - 1) {
           cookStep = -1;
           keepAwake(false);
+          stopSpeaking();
           draw();
           if (madeLog && !madeToday()) {
             openModal({ title: 'Enjoy!', body: '<p>Mark it as made today?</p>', actions: [
@@ -1671,6 +1827,7 @@ async function viewRecipe(slug) {
         }
         cookStep++;
         draw();
+        sayStep();
         const cur = $('.step.current');
         if (cur) cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
       });
@@ -2751,7 +2908,7 @@ function addPersonForm(isOwner) {
           <div class="field"><label for="uRole">They can</label><select id="uRole"><option value="contributor">${ROLE_TEXT.contributor}</option><option value="viewer">${ROLE_TEXT.viewer}</option></select></div>
           <div class="field"><label for="uPw">Password</label><input id="uPw" type="text" autocomplete="new-password" placeholder="At least 8 characters"></div>
         </div>
-        <p class="help muted">Send them the site address, their username and this password. They can change the password later under <strong>You</strong>.${isOwner ? '' : ' If they ever need a new password or should be removed, ask the owner.'}</p>
+        <p class="help muted">Send them the site address, their username and this password. They can change the password later under <strong>Settings</strong>.${isOwner ? '' : ' If they ever need a new password or should be removed, ask the owner.'}</p>
         <p class="error hidden" id="uErr" role="alert"></p>
         <div><button class="btn" type="submit">Add person</button></div>
       </form></section>`;
@@ -2788,7 +2945,7 @@ async function viewPeople() {
       <p>If you edited or deleted recipe files directly on GitHub, this rebuilds the list from the files.</p>
       <div style="margin-top:12px"><button class="btn secondary" type="button" id="rebuild">Rebuild recipe list</button></div></section></div>`
     : `<div class="narrow-page" style="max-width:720px">
-    <a class="back" href="#/you">← You</a>
+    <a class="back" href="#/you">← Settings</a>
     <div class="page-head"><div><h1>Add people</h1><p>The easiest way is an invite link: they pick their own username and password.</p></div></div>
     <div class="row" style="margin-bottom:22px"><button class="btn" type="button" id="invite">Invite someone</button></div>
     ${addPersonForm(false)}</div>`;
@@ -2838,7 +2995,7 @@ async function viewYou() {
   let units = readMine('units') === 'metric' ? 'metric' : 'us';
   const calories = loadCalories();
   view.innerHTML = `<div class="narrow-page you-page">
-    <div class="page-head"><div><h1>${esc(me.name || me.username)}</h1><p>Username <strong>${esc(me.username)}</strong> · ${esc(ROLE_TEXT[me.role] || me.role)}</p></div></div>
+    <div class="page-head"><div><h1>Settings</h1><p>${esc(me.name || me.username)} · username <strong>${esc(me.username)}</strong> · ${esc(ROLE_TEXT[me.role] || me.role)}</p></div></div>
 
     <section class="panel"><h2>Home Screen</h2><div id="hsBox">${homeScreenSteps()}</div></section>
 
@@ -2847,8 +3004,12 @@ async function viewYou() {
       <div class="row"><button class="btn" type="button" id="takeTour">Take the tour</button></div>
     </section>
 
-    <section class="panel"><h2>Your settings</h2>
+    <section class="panel"><h2>Preferences</h2>
       <p class="muted">Saved on this device.</p>
+      <div class="setting"><span class="label">Appearance</span>
+        <div class="unit-switch" role="group" aria-label="Appearance">
+          ${Object.entries(THEMES).map(([k, label]) => `<button type="button" data-theme-pick="${k}" aria-pressed="${readTheme() === k}">${label}</button>`).join('')}</div>
+        <span class="fine">Auto matches your phone's light or dark setting.</span></div>
       <div class="setting"><span class="label">Measurements</span>
         <div class="unit-switch" role="group" aria-label="Measurements">
           <button type="button" data-units="us" aria-pressed="${units === 'us'}">Cups</button>
@@ -2886,6 +3047,10 @@ async function viewYou() {
 
   bindInstall($('#hsBox'), () => { $('#hsBox').innerHTML = '<p>Added. 🎉</p>'; });
   $('#takeTour').addEventListener('click', () => { homeQ = ''; startTour(); });
+  $$('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => {
+    saveTheme(b.dataset.themePick);
+    $$('[data-theme-pick]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.themePick === b.dataset.themePick)));
+  }));
   $$('[data-units]').forEach((b) => b.addEventListener('click', () => {
     units = b.dataset.units;
     writeMine('units', units);

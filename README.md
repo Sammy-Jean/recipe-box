@@ -6,7 +6,7 @@ A private recipe website for you and the people you invite.
 - **Gluten-free and dairy-free swaps** show under each ingredient that needs one, like tamari for soy sauce or dairy-free butter for butter.
 - **Meal plan** with a calendar for each week and a **shopping list** that combines ingredients and sorts them by aisle. You can text the list to yourself.
 - **What can I make?** List what's in your kitchen and your recipes are ranked by how much of each you already have.
-- **Cooking mode** keeps your screen on and walks you through one step at a time.
+- **Cooking mode** keeps your screen on and walks you through one step at a time. On phones, **Ingredients** and **Steps** are two tabs; while cooking, Steps keeps your place, so you can check an amount and come right back to the same step.
 - **Text a recipe** to anyone in your recipe box. The link is the recipe's own permanent address, so it only opens for people with a login; anyone not logged in logs in first and then lands on the recipe.
 - **Your own logins.** You're the owner. Anyone who is logged in can add a friend as a "contributor" (can add recipes and edit their own) or a "viewer" (can browse, plan and cook). Only you see the full list of people, and only you can change someone's role, reset a password or remove them.
 
@@ -78,7 +78,7 @@ The home page is a search box and a short menu: **Add a recipe**, **Browse recip
 
 | To... | Do this |
 |---|---|
-| Take the tour | The first time someone opens the home page, it asks "Want a quick tour?" The tour points out search, the shortcuts, favorites, the menu, then opens a recipe and shows Start cooking, the heart, the **⋯** button, servings and grams, timers and nutrition. Take it again anytime: **You → Take the tour**. People who skip it get a one-time tip pointing at **⋯** the first time they open a recipe. |
+| Take the tour | The first time someone opens the home page, it asks "Want a quick tour?" The tour points out search, the shortcuts, favorites, the menu, then opens a recipe and shows Start cooking, the heart, the **⋯** button, servings and grams, timers and nutrition. Take it again anytime: **Settings → Take the tour**. People who skip it get a one-time tip pointing at **⋯** the first time they open a recipe. |
 | Find something easy or kid-friendly | **Browse recipes → Show**: Easy (30 minutes or less, 10 ingredients or fewer), Kid-friendly, or both. Kid-friendly is a best guess: no hot peppers, alcohol or strong flavors. Add the tag "Kid-friendly" to a recipe to always include it, or "Not for kids" to leave it out. |
 | Find a recipe | Type in the search box on the home page. Recipes with your words in the name come first. For diet, meal and cuisine filters, tap **Filter** under the results or **Browse recipes**. |
 | Keep a favorite | Open a recipe and tap the **heart** (tap again to take it out). Everyone has their own favorites, and they follow you to any device. |
@@ -92,6 +92,9 @@ The home page is a search box and a short menu: **Add a recipe**, **Browse recip
 | Import a spreadsheet | **Add → Spreadsheet**, download the template, fill it in, save as CSV, upload |
 | See swaps | Under **Ingredients**, tap **Gluten-free** or **Dairy-free** next to "Show swaps" |
 | Grams instead of cups | Tap **Grams** next to the Ingredients heading. Cups and pounds become grams (ml for liquids), spoons stay as they are, and oven temperatures switch to °C. The site remembers your choice. |
+| Switch between ingredients and steps (phones) | Tap **Ingredients** or **Steps** under the recipe title. Each keeps its own spot and your ticks. While cooking, the Steps tab says which step you're on (like "on 4 of 9"), and Ingredients has a **Back to step 4** button. On a computer both show side by side. |
+| Dark mode | **Settings → Preferences → Appearance**: **Auto** (matches your phone), **Light** or **Dark**. Saved on each phone or computer. Printing and PDFs always stay light. |
+| Hear the steps | In cooking mode, tap **Read aloud**. Each step is read out when you get to it (Next, Back or tapping a step). Tap again to stop. It uses the phone's own voice, so nothing is sent anywhere, and it remembers your choice next time. |
 | Time something | Tap any time in a step, like **⏱ 25 minutes**. The timer stays on screen while you move around the site, and beeps (and buzzes on Android) when it's done. Keep the screen on with cooking mode. |
 | See nutrition and MyPlate | Tap the calories under the title, or open **Nutrition** at the bottom of the recipe (it shows calories, carbs, protein and fat until you open it). Pick your daily calories once and the site remembers it on that device. |
 | Plan meals | **Meal plan**, tap **+ Add** on a day, or on a recipe tap **⋯ → Add to meal plan**. Use the arrows or the date box to change weeks. |
@@ -100,14 +103,14 @@ The home page is a search box and a short menu: **Add a recipe**, **Browse recip
 | Shop | The shopping list under the plan updates by itself. Tap **Text list** to send it to your phone. |
 | Pick by meal on "What can I make?" | Use **Meal** (Breakfast, Dinner, Lunch, Snacks), **Show** (Easy, Kid-friendly) and **Diet** above the matches. |
 | Use it with no signal | Open the site once with a connection. After that, your meal plan, shopping list and any recipe you've opened still open with no signal, and a strip at the top says you're offline. Checkmarks you make offline are kept on the phone and saved when the signal comes back. Adding or changing recipes needs a connection. |
-| Put it on your home screen | Phones show a one-time card on the home page with the taps (and a real **Install** button on Android). It's also under **You → Home Screen** any time. |
+| Put it on your home screen | Phones show a one-time card on the home page with the taps (and a real **Install** button on Android). It's also under **Settings → Home Screen** any time. |
 | Text a recipe | Open it, tap **⋯**, then **Text it** (on a computer: **Share**, then **Copy link** or **Email it**) |
 | Save a PDF | **⋯ → Save as PDF** on any recipe, then choose "Save as PDF" in the print window. You get one styled page: title, quick facts (time, serves, oven, calories), what you need and the steps, shrunk to fit. It follows your servings and Cups/Grams choice. |
 | Delete a recipe | **⋯ → Edit recipe**, then **Delete recipe** at the bottom |
-| Add a friend | **You → Invite someone**. Text or email them the link; they pick their own username and password. Links work once, for 14 days. (Or **Set up a login for someone** to make it yourself.) |
-| Your settings | **You**: Cups or Grams, daily calories, which swaps to show, Home Screen help, log out |
-| Change your password | **You → Password**. The owner's password is `OWNER_PASSWORD` in Cloudflare: change it there and redeploy. |
-| See everyone, change someone's role or password, or remove them | **You → See everyone** (owner only) |
+| Add a friend | **Settings → Invite someone**. Text or email them the link; they pick their own username and password. Links work once, for 14 days. (Or **Set up a login for someone** to make it yourself.) |
+| Your preferences | **Settings → Preferences**: Cups or Grams, daily calories, which swaps to show, Home Screen help, log out |
+| Change your password | **Settings → Password**. The owner's password is `OWNER_PASSWORD` in Cloudflare: change it there and redeploy. |
+| See everyone, change someone's role or password, or remove them | **Settings → See everyone** (owner only) |
 
 Some sites block automatic imports or don't include recipe data. You'll see a message, and you can type those in instead.
 
@@ -176,6 +179,7 @@ It runs in your browser in a split second and costs no extra server requests. It
 
 - **Photos.** Recipes you add from a link save that page's preview photo link (its og:image). The picture itself is never downloaded or stored; it loads from the recipe site. Everything else gets cover art drawn by the site: the color shows the cuisine and the icon shows the kind of dish. It takes no storage. Paste a photo link in **Edit** anytime to use a real picture.
 
+- **Updates reach everyone by themselves.** After you upload a new version, open apps (including Home Screen icons left running in the background) switch to it the next time they come back to the screen. If someone is in the middle of cooking, a timer or a form, they get an **Update** bar instead, so nothing is interrupted. When changing the code, put a new version in `public/version.json` and the same text after `app.css?v=` in `index.html`, `login.html` and `join.html` (the tests check they match).
 - **Offline on iPhone** works best from the home screen icon. Safari clears saved website data for sites that aren't on the home screen if you don't visit for a while, so the offline copy may need a visit with signal first. Logging out clears the offline copy from that device.
 - **Your recipes are yours.** Every recipe is a readable file in `recipe-box-data/recipes/`, with a full history of every change. Each person's meal plans are in `plans/`, their favorites and collections in `mine/`, their saved menus in `menus/` and their kitchen list in `pantry/`. Everyone's **Made it** marks are in `made.json`, the everyone's-favorites tally in `favcounts.json`, and invite links in `invites.json`. If you delete one by mistake, GitHub's history still has it.
 - **If you edit files directly on GitHub,** go to **People → Rebuild recipe list** afterward so the site picks up the changes.
@@ -199,6 +203,7 @@ Tests: `npm test` (server, GitHub storage and nutrition checks).
 ```
 public/            the website (pages, styles, app code)
   sw.js            the offline copy (fresh from the internet when there's a signal)
+  version.json     which version is live, so open apps know to update
   join.html        where invited people pick their username and password
   icons/           home screen icons
   shared/          ingredient parsing, swaps, shopping lists, nutrition, pasted-text reader

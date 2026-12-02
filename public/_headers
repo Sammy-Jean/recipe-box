@@ -19,3 +19,7 @@
 /sw.js
   Cache-Control: no-cache
   X-Content-Type-Options: nosniff
+# Which version is live, so a Home Screen app left open for days knows to update.
+/version.json
+  Cache-Control: no-store
+  X-Content-Type-Options: nosniff
