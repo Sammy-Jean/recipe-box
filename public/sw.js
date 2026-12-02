@@ -4,7 +4,7 @@
 // only used when there's no signal (or it's so weak that nothing arrives for a few seconds).
 // Nothing is ever saved from here: changes always need a connection.
 
-const CACHE = 'recipe-box-v1';
+const CACHE = 'recipe-box-v2';
 const APP_FILES = ['/', '/app.js', '/app.css', '/shared/ingredients.js', '/shared/nutrition.js', '/shared/nutrition-data.js', '/shared/paste.js', '/icon.svg', '/manifest.webmanifest'];
 // Reading recipes, your plan, favorites, menus and the kitchen list. Logins and people are never kept.
 const API_COPIES = /^\/api\/(me|recipes|recipes\/[a-z0-9-]+|plan|mine|family|made\/[a-z0-9-]+|menus|pantry)$/;
@@ -38,7 +38,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (API_COPIES.test(url.pathname) || APP_FILES.includes(url.pathname) || url.pathname.startsWith('/icons/')) {
-    event.respondWith(freshFirst(req, url.pathname + url.search));
+    // App files are kept under their plain name (app.css?v=… is still app.css).
+    event.respondWith(freshFirst(req, APP_FILES.includes(url.pathname) ? url.pathname : url.pathname + url.search));
   }
 });
 
